@@ -14,3 +14,4 @@ export { imageDescriberAgent } from "./imageDescriberAgent";
 export { contradictorAgent } from "./contradictorAgent";
 export { mailComposerAgent } from "./mailComposerAgent";
 export { researcherProfileAgent } from "./researcherProfileAgent";
+export { frameAgent } from "./frameAgent";

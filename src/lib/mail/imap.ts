@@ -75,7 +75,11 @@ export async function sentFolder(client: ImapFlow): Promise<string | null> {
 export interface Envelope { folder: string; uid: number; messageId: string; date: string; subject: string; from: string }
 
 // enveloppes des messages de ou vers l'une des adresses, dans chaque dossier (sans télécharger les messages)
-export async function listEnvelopes(client: ImapFlow, folders: string[], addresses: string[], since?: string): Promise<Envelope[]> {
+// plage de dates (bornes incluses, à la minute) ; null = sans limite
+export interface DateRange { since: Date | null; until: Date | null }
+const DAY = 86_400_000;
+
+export async function listEnvelopes(client: ImapFlow, folders: string[], addresses: string[], range: DateRange = { since: null, until: null }): Promise<Envelope[]> {
   const out: Envelope[] = [];
   if (!addresses.length) return out;
   for (const folder of folders) {
@@ -91,21 +95,27 @@ export async function listEnvelopes(client: ImapFlow, folders: string[], address
       const uids = new Set<number>();
       for (const address of addresses) {
         const query: any = { or: [{ from: address }, { to: address }, { cc: address }] };
-        if (since) query.since = new Date(since);
+        // IMAP ne filtre qu'au jour (SINCE / BEFORE) : marge d'un jour pour les fuseaux, filtre à la minute ensuite
+        if (range.since) query.since = new Date(range.since.getTime() - DAY);
+        if (range.until) query.before = new Date(range.until.getTime() + 2 * DAY);
         for (const uid of (await client.search(query, { uid: true })) || []) uids.add(uid);
       }
       if (!uids.size) continue;
+      let kept = 0;
       for await (const msg of client.fetch([...uids], { uid: true, envelope: true, internalDate: true }, { uid: true })) {
         const env = msg.envelope;
+        const date = new Date(env?.date ?? msg.internalDate ?? Date.now());
+        if ((range.since && date < range.since) || (range.until && date > range.until)) continue;
+        kept++;
         out.push({
           folder, uid: msg.uid,
           messageId: env?.messageId ?? "",
-          date: new Date(env?.date ?? msg.internalDate ?? Date.now()).toISOString(),
+          date: date.toISOString(),
           subject: env?.subject ?? "",
           from: env?.from?.[0]?.address ?? "",
         });
       }
-      console.log(`📬 [IMAP] ${folder} : ${uids.size} message(s) avec ${addresses.length} adresse(s)`);
+      console.log(`📬 [IMAP] ${folder} : ${kept} message(s) avec ${addresses.length} adresse(s)${range.since || range.until ? " dans la plage de dates" : ""}`);
     } finally {
       lock.release();
     }
@@ -183,11 +193,11 @@ export async function appendToSent(raw: Buffer, env: Env = process.env) {
 }
 
 // test de connexion (page Paramètres) : dossiers lus et nombre de messages avec les adresses
-export async function checkImap(env: Env, box: MailBox, addresses: string[] = [], folders: string[] = []) {
+export async function checkImap(env: Env, box: MailBox, addresses: string[] = [], folders: string[] = [], range?: DateRange) {
   const client = await openImap(env, box);
   try {
     const list = await mailFolders(client, folders);
-    const count = addresses.length ? ` ; ${(await listEnvelopes(client, list, addresses)).length} message(s) avec ${addresses.length} adresse(s)` : "";
+    const count = addresses.length ? ` ; ${(await listEnvelopes(client, list, addresses, range)).length} message(s) avec ${addresses.length} adresse(s)` : "";
     return `dossiers lus : ${list.join(", ")}${count}`;
   } finally {
     await client.logout().catch(() => {});

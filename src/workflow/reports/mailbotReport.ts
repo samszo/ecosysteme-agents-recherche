@@ -30,8 +30,8 @@ export function buildMailbotReport(ctx: {
     "| Élément | Résultat |",
     "|---|---|",
     `| Boîtes mail | ${f ? `${f.newIds?.length ?? 0} nouveau(x) message(s) (historique ${f.history ?? 0}, mailbot ${f.bot ?? 0}), ${f.attachments ?? 0} pièce(s) jointe(s) ; ${f.total ?? 0} message(s) archivé(s) au total` : "—"} |`,
-    `| Omeka S | ${o ? `${o.archived} item(s) créé(s), ${o.existing} déjà présent(s), ${o.media} média(s)` : "—"} |`,
-    `| Zotero | ${z ? `${z.collections?.length ? `collection(s) ${z.collections.map((c: any) => `\`${c.key}\` (${c.profile ?? "mailbot"})`).join(", ")} : ` : ""}${z.items} notice(s) courriel, ${z.files} fichier(s)` : "—"} |`,
+    `| Omeka S | ${o ? `${o.archived} item(s) créé(s), ${o.existing} déjà présent(s), ${o.linked ?? 0} relié(s) après coup, ${o.people ?? 0} personne(s) créée(s), ${o.media} média(s)` : "—"} |`,
+    `| Zotero | ${z ? `${z.collections?.length ? `collection(s) ${z.collections.map((c: any) => `\`${c.key}\` (${c.profile ?? "mailbot"})`).join(", ")} : ` : ""}${z.files} pièce(s) jointe(s) déposée(s), ${z.present ?? 0} déjà présente(s)` : "—"} |`,
     `| RAG Albert | ${r ? `${r.collections?.length ? `${r.collections.map((c: any) => `« ${cell(c.name)} »`).join(", ")} : ` : ""}${r.messages} message(s), ${r.attachments} pièce(s) jointe(s) indexé(s), ${r.present} déjà présent(s), ${r.withoutText} sans texte` : "—"} |`,
     ""
   );

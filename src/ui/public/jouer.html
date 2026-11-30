@@ -285,9 +285,9 @@ function tick() {
     if (playing) rElapsed += ((now - lastTick) / 1000) * Number($("#b-speed").value);
     lastTick = now;
     const ev = R?.events?.[rIdx];
-    if (playing && ev && rElapsed >= ev.seconds) { if (rIdx < R.events.length - 1) replayGo(rIdx + 1); else { playing = false; toast("Fin du rejeu"); } }
+    if (playing && ev && rElapsed >= replaySeconds(ev)) { if (rIdx < R.events.length - 1) replayGo(rIdx + 1); else { playing = false; toast("Fin du rejeu"); } }
     elapsed = rElapsed;
-    total = (R?.events ?? []).slice(0, rIdx).reduce((n, e) => n + e.seconds, 0) + rElapsed;
+    total = (R?.events ?? []).slice(0, rIdx).reduce((n, e) => n + replaySeconds(e), 0) + rElapsed;
     if (s.type === "contribution") renderReplayContribution();
     if (ev) replayCaptions(new Date(ev.enteredAt).getTime() + rElapsed * 1000);
   } else if (FOLLOW) {
@@ -1359,6 +1359,11 @@ function replayGo(k) {
   $("#pos").textContent = `écran ${current + 1} / ${P.screens.length}`;
   $("#mode").textContent = `rejeu · passage ${rIdx + 1} / ${R.events.length}`;
   render();
+}
+// durée rejouée d'un passage : plafonnée (pause ou séance reprise le lendemain = des heures sur un écran)
+function replaySeconds(ev) {
+  const max = Number(P.timer?.replayMaxSeconds) || 600;
+  return Math.min(Number(ev.seconds) || 0, max);
 }
 function togglePlay() { playing = !playing; lastTick = Date.now(); $("#b-play").textContent = playing ? "⏸" : "⏯"; }
 $("#b-play").onclick = togglePlay;

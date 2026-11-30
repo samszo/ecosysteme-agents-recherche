@@ -320,6 +320,11 @@
 <td>analytique (<code>mailbot.models.analytics</code>)</td>
 <td>mailbot : mail adressé au groupe à l&#39;initiative de mailbot, à partir des archives (échanges du mailbot et historique du chercheur), du RAG et de la collection Zotero</td>
 </tr>
+<tr>
+<td><code>researcherProfileAgent</code></td>
+<td>analytique (<code>mailbot.models.analytics</code>)</td>
+<td>mailbot (Réglages › Profils, route <code>orcid-profile</code>) : présentation d&#39;un chercheur pour les agents (nom, paragraphe) résumée depuis sa fiche ORCID publique (<code>src/lib/orcid/orcid.ts</code> : API publique <code>pub.orcid.org/v3.0/&lt;id&gt;/record</code>, sans clé ; biographie, mots-clés, liens, parcours, financements, <code>orcid.worksLimit</code> travaux les plus récents)</td>
+</tr>
 </tbody></table>
 <p>Les agents de chaoticumSeminario portent les consignes stables (rôle, style, contraintes) ; les étapes ne leur passent que les données et le schéma de sortie. Ils sont appelés par <code>askAgent</code> (<code>src/agents/ask.ts</code>) : modèle de la configuration passé par le contexte de requête (<code>requestContext.set(&quot;model&quot;, …)</code>, l&#39;agent le lit dans sa fonction <code>model</code>), sortie structurée (<code>structuredOutput: { schema }</code>, validée par zod) et comptage des tokens (<code>recordUsage</code>). Les appels envoyés à Albert sont identiques à un appel direct (consignes en message système, <code>response_format</code> JSON, images en <code>image_url</code>).
 | <code>librarianAgent</code>, <code>wikiArchitectAgent</code>, <code>ontologistAgent</code> | rapide / analytique | agents outillés disponibles pour un usage conversationnel |</p>
@@ -571,13 +576,21 @@
     COURRIEL {
         classe bibo_Email &quot;mailbot, omeka.emailClass&quot;
         dcterms_identifier messageId &quot;Message-ID&quot;
-        dcterms_creator expediteur &quot;adresse&quot;
-        bibo_recipient destinataires &quot;repli dcterms:audience&quot;
+        dcterms_creator expediteur &quot;lien vers PERSONNE (omeka.senderTerm)&quot;
+        bibo_recipient destinataires &quot;liens vers PERSONNE, copies comprises (omeka.recipientTerm, repli dcterms:audience)&quot;
         dcterms_description texte &quot;corps du message&quot;
         curation_data json &quot;en-têtes, sens, brouillon&quot;
         medias pieces &quot;pièces jointes&quot;
     }
+    PERSONNE {
+        classe foaf_Person &quot;mailbot, omeka.personClass&quot;
+        foaf_mbox adresse &quot;clé : URI mailto:adresse (minuscules)&quot;
+        foaf_name nom &quot;nom affiché dans les en-têtes, s'il est connu&quot;
+        dcterms_title titre &quot;nom, sinon adresse&quot;
+    }
     COURRIEL }o--o| COURRIEL : &quot;dcterms:relation (réponse)&quot;
+    COURRIEL }o--|| PERSONNE : &quot;dcterms:creator (expéditeur)&quot;
+    COURRIEL }o--|{ PERSONNE : &quot;bibo:recipient (destinataires)&quot;
     DOCUMENT }o--|{ COLLECTION : &quot;dcterms:isPartOf&quot;
     REPONSE_RAG }o--o| PROMPT_RAG : &quot;dcterms:source&quot;
     REPONSE_RAG }o--o{ DOCUMENT : &quot;dcterms:references&quot;
@@ -1170,6 +1183,10 @@
 <td>seuils du chronomètre (× durée prévue)</td>
 </tr>
 <tr>
+<td><code>timer.replayMaxSeconds</code></td>
+<td>durée maximale d&#39;un passage d&#39;écran au rejeu, en secondes (600) : une pause ou une séance reprise plus tard ne bloque pas le rejeu ; lu dans la partition, 600 par défaut pour les partitions antérieures</td>
+</tr>
+<tr>
 <td><code>citations.scope</code>, <code>citations.collection</code>, <code>includeNotes</code>, <code>minLength</code>, <code>maxLength</code></td>
 <td>citations Zotero</td>
 </tr>
@@ -1194,8 +1211,7 @@
 <td><code>resultats/chaoticum</code></td>
 </tr>
 </tbody></table>
-<<<<<<< HEAD
-<p>Routes propres au serveur chaoticumSeminario (<code>src/ui/chaoticumRoutes.ts</code>) : <code>GET /jouer</code>, <code>GET /api/chaoticum/partitions</code>, <code>GET /api/chaoticum/partition?run=</code>, <code>GET /api/chaoticum/file?run=&amp;name=</code> (partition, rapport, copies d&#39;écran : archive locale, sinon médias Omeka S), <code>GET /api/chaoticum/contributions?run=</code>, <code>POST /api/chaoticum/contribution</code> (<code>{ run, rowId, url }</code> ou <code>{ run, rowId, remove: true }</code>), <code>POST /api/chaoticum/partition/screen</code> (<code>{ run, index, changes }</code> : type, durée, citation, diapo — reprise de la description et de la copie d&#39;écran de l&#39;index —, question, diagramme, consigne de contributions ; nouveau média <code>partition.json</code> dans Omeka S, l&#39;ancien est supprimé, nouvelles copies d&#39;écran déposées), <code>POST /api/chaoticum/partition/delete</code> (<code>{ run, omeka }</code> : dossier local de la partition et de ses séances ; avec <code>omeka</code>, item de configuration — ses médias avec lui — et items des séances dont <code>curation:data.runId</code> est la partition), <code>POST /api/chaoticum/partition/structure</code> (<code>{ run, op: insert|duplicate|move|delete, index, type?, to? }</code>), <code>POST /api/chaoticum/partition/regenerate</code> (<code>{ run, index, what: question|diagramme, hint? }</code> : nouvelle proposition non enregistrée, avec son coût, <code>regenerate.ts</code>), <code>GET /api/chaoticum/index/search?kind=citation|diapo&amp;q=</code> (recherche locale dans les index, sans appel à Albert), <code>GET /api/chaoticum/index/screenshot?path=&amp;diapo=</code>, <code>GET /editeur-ecran.js</code> (module de l&#39;éditeur d&#39;écran, partagé par <code>chaoticum.html</code> et <code>jouer.html</code> : outils par type, éditeur visuel de diagramme qui lit et écrit le format de <code>buildMermaid</code>), <code>GET /api/chaoticum/slides</code>, <code>GET /api/chaoticum/index</code> (état des index RAG), <code>GET /api/chaoticum/frameable?url=</code>, <code>POST /api/chaoticum/participation</code>, <code>GET /api/chaoticum/participations?run=</code>, <code>GET /api/chaoticum/participation?run=&amp;id=</code>.</p>
+<p>Routes propres au serveur chaoticumSeminario (<code>src/ui/chaoticumRoutes.ts</code>) : <code>GET /jouer</code>, <code>GET /api/chaoticum/partitions</code>, <code>GET /api/chaoticum/partition?run=</code>, <code>GET /api/chaoticum/file?run=&amp;name=</code> (partition, rapport, copies d&#39;écran : archive locale, sinon médias Omeka S), <code>GET /api/chaoticum/contributions?run=</code>, <code>POST /api/chaoticum/contribution</code> (<code>{ run, rowId, url }</code> ou <code>{ run, rowId, remove: true }</code>), <code>POST /api/chaoticum/partition/screen</code> (<code>{ run, index, changes }</code> : type, durée, citation, diapo — reprise de la description et de la copie d&#39;écran de l&#39;index —, question, diagramme, consigne de contributions ; nouveau média <code>partition.json</code> dans Omeka S, l&#39;ancien est supprimé, nouvelles copies d&#39;écran déposées), <code>POST /api/chaoticum/partition/delete</code> (<code>{ run, omeka }</code> : dossier local de la partition et de ses séances ; avec <code>omeka</code>, item de configuration — ses médias avec lui — et items des séances dont <code>curation:data.runId</code> est la partition), <code>POST /api/chaoticum/partition/structure</code> (<code>{ run, op: insert|duplicate|move|delete, index, type?, to? }</code>), <code>POST /api/chaoticum/partition/regenerate</code> (<code>{ run, index, what: question|diagramme, hint? }</code> : nouvelle proposition non enregistrée, <code>regenerate.ts</code>), <code>POST /api/chaoticum/index/slide/analyze</code> (<code>{ key, run?, index? }</code>) et <code>POST /api/chaoticum/index/diigo-image/analyze</code> (<code>{ mediaId, run?, index? }</code>) — ces trois routes mesurent leur coût (<code>captureUsage</code>, <code>estimateImpact</code>) et, si la partition et l&#39;écran sont donnés, l&#39;enregistrent (<code>recordEditCost</code>) : <code>editCost</code> cumulé de l&#39;écran et de la partition, journal <code>editCosts</code>, et <code>edition</code> dans <code>curation:data</code> de l&#39;item de la partition (le coût de la génération reste dans <code>tokens</code> / <code>impact</code>) ; réponse <code>{ …, tokens, impact, cost, recorded, screenCost?, partitionCost? }</code> —, <code>POST /api/chaoticum/partition/settings</code> (<code>{ run, durationMinutes?, formUrl?, responsesUrl?, recompute?: proportionnel|poids }</code> : durée totale, formulaire et table Grist de la partition ; une nouvelle durée ou <code>recompute</code> recalcule le déroulé avec <code>spreadDuration</code> — part de chaque écran dans la durée actuelle, ou poids des types de la configuration — puis <code>retime</code> ; enregistrement local et dans Omeka S), <code>GET /api/chaoticum/index/search?kind=citation|diapo&amp;q=</code> (recherche locale dans les index, sans appel à Albert), <code>GET /api/chaoticum/index/screenshot?path=&amp;diapo=</code>, <code>GET /editeur-ecran.js</code> (module de l&#39;éditeur d&#39;écran, partagé par <code>chaoticum.html</code> et <code>jouer.html</code> : outils par type, éditeur visuel de diagramme qui lit et écrit le format de <code>buildMermaid</code>), <code>GET /api/chaoticum/slides</code>, <code>GET /api/chaoticum/index</code> (état des index RAG), <code>GET /api/chaoticum/frameable?url=</code>, <code>POST /api/chaoticum/participation</code>, <code>GET /api/chaoticum/participations?run=</code>, <code>GET /api/chaoticum/participation?run=&amp;id=</code>.</p>
 <h2 id="14-workflow-mailbot"><a class="anchor" href="#14-workflow-mailbot">#</a>14. Workflow mailbot</h2>
 <p>Quatrième workflow (<code>src/workflow/mailbotWorkflow.ts</code>, étapes dans <code>src/workflow/steps/mailbot/</code>, bibliothèques dans <code>src/lib/mail/</code>) : il travaille sur deux sortes de boîtes mail :</p>
 <ul>
@@ -1207,8 +1223,8 @@
     IN([compose ?]) --&gt; F[fetch-mails&lt;br/&gt;boîte historique de chaque profil : chercheur ↔ destinataires&lt;br/&gt;boîte du mailbot : adresses autorisées et groupe&lt;br/&gt;pièces jointes → resultats/mailbot/pieces/]
     F --&gt; PAR
     subgraph PAR[parallèle]
-        O[archive-omeka&lt;br/&gt;item bibo:Email + médias]
-        Z[zotero-attachments&lt;br/&gt;notice courriel + fichiers]
+        O[archive-omeka&lt;br/&gt;item bibo:Email + médias&lt;br/&gt;items foaf:Person liés]
+        Z[zotero-attachments&lt;br/&gt;pièces jointes seules]
         R[mail-rag-index&lt;br/&gt;messages et pièces jointes&lt;br/&gt;→ collection Albert]
     end
     PAR --&gt; D[draft-replies&lt;br/&gt;contradictorAgent&lt;br/&gt;→ brouillons en attente]
@@ -1226,7 +1242,7 @@
 </thead>
 <tbody><tr>
 <td><code>fetch-mails</code> (<code>imap.ts</code> : <code>openImap</code>, <code>mailFolders</code>, <code>listEnvelopes</code>, <code>downloadMessages</code>, <code>parseMessage</code>)</td>
-<td>boîtes lues l&#39;une après l&#39;autre : la boîte historique de chaque profil (<code>openImap(env, &quot;history:&lt;profil&gt;&quot;)</code>, connexion <code>HISTORY_&lt;PROFIL&gt;_IMAP_*</code>), puis la boîte du mailbot (<code>&quot;bot&quot;</code>) ; une boîte injoignable n&#39;empêche pas de lire les autres, l&#39;étape échoue si aucune des boîtes à lire n&#39;est lisible ; une boîte sans adresse à suivre n&#39;est pas lue. Dossiers de la configuration (<code>profiles[].folders</code>, <code>bot.folders</code>), sinon boîte de réception + dossier des envoyés (attribut <code>\Sent</code>, ou nom usuel) ; une recherche IMAP <code>from</code> / <code>to</code> / <code>cc</code> par adresse suivie (<code>profiles[].recipients</code>, depuis <code>profiles[].since</code> ; <code>bot.allowed</code> + <code>bot.group</code>) ; seules les enveloppes absentes de l&#39;index sont téléchargées (Message-ID ; un message présent dans les deux boîtes n&#39;est archivé qu&#39;une fois), les plus anciennes d&#39;abord, <code>mailbox.maxNewMessages</code> par boîte et par exécution ; sens : <code>sortant</code> si l&#39;expéditeur est le propriétaire de la boîte (<code>profiles[].researcher.email</code>, ou <code>MAIL_FROM</code> / <code>SMTP_USER</code> pour le mailbot) ; analyse par <code>mailparser</code> (texte, ou HTML converti par <code>htmlToText</code>), citations retirées (<code>stripQuoted</code>) ; pièces jointes (hors images intégrées) écrites dans <code>pieces/&lt;id&gt;/</code> avec leur empreinte SHA-1 ; un message envoyé par mailbot est rattaché à son brouillon (<code>draftId</code>)</td>
+<td>boîtes lues l&#39;une après l&#39;autre : la boîte historique de chaque profil (<code>openImap(env, &quot;history:&lt;profil&gt;&quot;)</code>, connexion <code>HISTORY_&lt;PROFIL&gt;_IMAP_*</code>), puis la boîte du mailbot (<code>&quot;bot&quot;</code>) ; une boîte injoignable n&#39;empêche pas de lire les autres, l&#39;étape échoue si aucune des boîtes à lire n&#39;est lisible ; une boîte sans adresse à suivre n&#39;est pas lue. Dossiers de la configuration (<code>profiles[].folders</code>, <code>bot.folders</code>), sinon boîte de réception + dossier des envoyés (attribut <code>\Sent</code>, ou nom usuel) ; une recherche IMAP <code>from</code> / <code>to</code> / <code>cc</code> par adresse suivie (<code>profiles[].recipients</code>, dans la plage <code>profiles[].since</code> – <code>profiles[].until</code> ; <code>bot.allowed</code> + <code>bot.group</code>) ; la plage est demandée au serveur au jour près (<code>SINCE</code> / <code>BEFORE</code>, avec une marge d&#39;un jour) puis appliquée à la minute sur la date des enveloppes ; seules les enveloppes absentes de l&#39;index sont téléchargées (Message-ID ; un message présent dans les deux boîtes n&#39;est archivé qu&#39;une fois), les plus anciennes d&#39;abord, <code>mailbox.maxNewMessages</code> par boîte et par exécution ; sens : <code>sortant</code> si l&#39;expéditeur est le propriétaire de la boîte (<code>profiles[].researcher.email</code>, ou <code>MAIL_FROM</code> / <code>SMTP_USER</code> pour le mailbot) ; analyse par <code>mailparser</code> (texte, ou HTML converti par <code>htmlToText</code>), citations retirées (<code>stripQuoted</code>) ; pièces jointes (hors images intégrées) écrites dans <code>pieces/&lt;id&gt;/</code> avec leur empreinte SHA-1 ; un message envoyé par mailbot est rattaché à son brouillon (<code>draftId</code>)</td>
 </tr>
 <tr>
 <td>index local (<code>store.ts</code>)</td>
@@ -1234,11 +1250,11 @@
 </tr>
 <tr>
 <td><code>archive-omeka</code></td>
-<td>un item par message : classe <code>omeka.emailClass</code> (<code>bibo:Email</code>, si présente), <code>dcterms:type</code> <code>omeka.emailType</code>, <code>dcterms:identifier</code> = Message-ID (recherché avant création), <code>dcterms:title</code> sujet, <code>dcterms:creator</code> expéditeur, destinataires dans <code>omeka.recipientTerm</code> (<code>bibo:recipient</code>, repli <code>dcterms:audience</code>), <code>dcterms:date</code>, <code>dcterms:description</code> texte, <code>dcterms:relation</code> vers le message auquel il répond, <code>curation:data</code> (boîte, profil, en-têtes, sens, dossier, brouillon) ; pièces jointes en médias (<code>uploadWithFallback</code>)</td>
+<td>un item par message : classe <code>omeka.emailClass</code> (<code>bibo:Email</code>, si présente), <code>dcterms:type</code> <code>omeka.emailType</code>, <code>dcterms:identifier</code> = Message-ID (recherché avant création), <code>dcterms:title</code> sujet, expéditeur et destinataires (À et Cc) en <strong>liens vers des items <code>foaf:Person</code></strong> (<code>omeka.senderTerm</code> = <code>dcterms:creator</code>, <code>omeka.recipientTerm</code> = <code>bibo:recipient</code>, repli <code>dcterms:audience</code>) ; une personne par adresse (<code>omeka.personClass</code>, clé <code>foaf:mbox</code> = URI <code>mailto:&lt;adresse en minuscules&gt;</code>, recherchée avant création, mise en cache pour l&#39;exécution ; <code>foaf:name</code> ajouté s&#39;il manquait ; vocabulaire FOAF chargé à la demande) ; un message archivé sans ces liens (<code>omekaPeople</code> absent de <code>messages.json</code>) est repris et relié (<code>addLinks</code>, sans doublon), <code>dcterms:date</code>, <code>dcterms:description</code> texte, <code>dcterms:relation</code> vers le message auquel il répond, <code>curation:data</code> (boîte, profil, en-têtes, sens, dossier, brouillon) ; pièces jointes en médias (<code>uploadWithFallback</code>)</td>
 </tr>
 <tr>
 <td><code>zotero-attachments</code></td>
-<td>messages regroupés par collection cible : celle du profil (<code>profiles[].zoteroCollection</code>, sinon collection nommée <code>zotero.collectionName</code>, créée au besoin), ou celle de la boîte du mailbot (<code>zotero.botCollection</code>, sinon <code>botCollectionName</code>) ; avec <code>zotero.emailItems</code>, une notice <code>email</code> (sujet, auteur, destinataires, date, texte en résumé, <code>extra</code> : Message-ID) et les fichiers en pièces jointes enfants, sinon des pièces jointes isolées ; marqueur <code>mailbot:&lt;id&gt;</code> pour l&#39;idempotence ; fichiers de plus de <code>zotero.maxAttachmentMb</code> ignorés. La clé API Zotero doit avoir le droit d&#39;écriture</td>
+<td>pièces jointes seules (le mail lui-même n&#39;est pas déposé dans Zotero) ; messages regroupés par collection cible : celle du profil (<code>profiles[].zoteroCollection</code>, sinon collection nommée <code>zotero.collectionName</code>, créée au besoin), ou celle de la boîte du mailbot (<code>zotero.botCollection</code>, sinon <code>botCollectionName</code>) ; chaque fichier est une pièce jointe isolée de la collection, marquée <code>mailbot:&lt;id&gt;</code> ; un fichier déjà présent (même marqueur, même nom) n&#39;est pas redéposé ; fichiers de plus de <code>zotero.maxAttachmentMb</code> ignorés. La clé API Zotero doit avoir le droit d&#39;écriture</td>
 </tr>
 <tr>
 <td><code>mail-rag-index</code></td>
@@ -1274,8 +1290,8 @@
 </tr>
 </thead>
 <tbody><tr>
-<td><code>profiles[]</code> : <code>id</code>, <code>researcher.email</code>, <code>name</code>, <code>description</code>, <code>recipients</code>, <code>folders</code>, <code>since</code>, <code>zoteroCollection</code></td>
-<td>un profil par chercheur dont l&#39;historique est archivé : identifiant (minuscules et chiffres, unique, non renommé une fois enregistré : il nomme les clés de connexion), chercheur (présentation transmise aux agents), destinataires suivis, dossiers, début de l&#39;historique, collection Zotero (vide : nommée). Tableau remplacé en bloc ; profils complétés au chargement (<code>normalizeMailbotConfig</code>), au moins un (<code>principal</code> par défaut)</td>
+<td><code>profiles[]</code> : <code>id</code>, <code>researcher.email</code>, <code>name</code>, <code>description</code>, <code>orcid</code>, <code>recipients</code>, <code>folders</code>, <code>since</code>, <code>until</code>, <code>zoteroCollection</code></td>
+<td>un profil par chercheur dont l&#39;historique est archivé : identifiant (minuscules et chiffres, unique, non renommé une fois enregistré : il nomme les clés de connexion), chercheur (présentation transmise aux agents ; identifiant ORCID normalisé et vérifié — clé de contrôle — à l&#39;enregistrement), destinataires suivis, dossiers, plage de l&#39;historique (<code>AAAA-MM-JJTHH:MM</code>, heure locale du serveur, bornes incluses à la minute ; vide = sans limite ; une date seule d&#39;anciens réglages devient 00:00 / 23:59 ; début postérieur à la fin refusé), collection Zotero (vide : nommée). Tableau remplacé en bloc ; profils complétés au chargement (<code>normalizeMailbotConfig</code>), au moins un (<code>principal</code> par défaut)</td>
 </tr>
 <tr>
 <td><code>bot.allowed</code>, <code>group</code>, <code>groupVisible</code>, <code>folders</code>, <code>appendSent</code></td>
@@ -1286,7 +1302,7 @@
 <td>lecture des deux boîtes</td>
 </tr>
 <tr>
-<td><code>zotero.enabled</code>, <code>collectionName</code>, <code>botCollection</code>, <code>botCollectionName</code>, <code>emailItems</code>, <code>maxAttachmentMb</code></td>
+<td><code>zotero.enabled</code>, <code>collectionName</code>, <code>botCollection</code>, <code>botCollectionName</code>, <code>maxAttachmentMb</code></td>
 <td>pièces jointes dans Zotero (<code>{{chercheur}}</code> dans le nom d&#39;une collection de profil)</td>
 </tr>
 <tr>
@@ -1314,12 +1330,20 @@
 <td>planification (cron)</td>
 </tr>
 <tr>
-<td><code>omeka.emailClass</code>, <code>emailType</code>, <code>recipientTerm</code></td>
+<td><code>omeka.emailClass</code>, <code>emailType</code></td>
 <td>messages dans Omeka S</td>
 </tr>
 <tr>
+<td><code>omeka.personClass</code>, <code>senderTerm</code>, <code>recipientTerm</code></td>
+<td>personnes (<code>foaf:Person</code>, clé <code>foaf:mbox</code>) et propriétés qui les relient au message (<code>dcterms:creator</code>, <code>bibo:recipient</code>)</td>
+</tr>
+<tr>
 <td><code>models.analytics</code></td>
-<td>modèle des deux agents (modifiable par agent dans l&#39;onglet Workflow)</td>
+<td>modèle des agents (modifiable par agent dans l&#39;onglet Workflow)</td>
+</tr>
+<tr>
+<td><code>orcid.worksLimit</code></td>
+<td>nombre de travaux (les plus récents) de la fiche ORCID transmis à <code>researcherProfileAgent</code></td>
 </tr>
 <tr>
 <td><code>outputDir</code></td>
@@ -1368,6 +1392,10 @@
 <td><code>{ id, note? }</code></td>
 </tr>
 <tr>
+<td><code>POST /api/mailbot/orcid-profile</code></td>
+<td><code>{ orcid, description? }</code> : lit la fiche ORCID publique et fait rédiger la présentation du chercheur (la présentation existante est transmise à l&#39;agent) ; renvoie <code>{ orcid, name, description, works, tokens }</code>, rien n&#39;est enregistré (400 : identifiant invalide ; 502 : ORCID ou Albert indisponible)</td>
+</tr>
+<tr>
 <td><code>POST /api/mailbot/drafts/regenerate</code></td>
 <td><code>{ id, hint? }</code> : nouvelle rédaction par l&#39;agent avec une précision de l&#39;administrateur ; renvoie le brouillon et les tokens consommés</td>
 </tr>
@@ -1382,10 +1410,6 @@
 </tbody></table>
 <p>Tâche secondaire (<code>TASKS.mailbot</code>) : <code>POST /api/run?task=envoi</code>. La page <code>mailbot.html</code> a les onglets Brouillons (validation, objections et sources dépliables, nouvelle proposition, rejet ; adresse <code>#brouillons</code> utilisée par la notification), Archives, Planification, Réglages, Workflow, Exécution et Exécutions. Les textes des mails reçus sont affichés comme du texte (jamais interprétés en HTML) ; les rapports markdown sont nettoyés par DOMPurify.</p>
 <h2 id="15-documentation-et-conteneur"><a class="anchor" href="#15-documentation-et-conteneur">#</a>15. Documentation et conteneur</h2>
-=======
-<p>Routes propres au serveur chaoticumSeminario (<code>src/ui/chaoticumRoutes.ts</code>) : <code>GET /jouer</code>, <code>GET /api/chaoticum/partitions</code>, <code>GET /api/chaoticum/partition?run=</code>, <code>GET /api/chaoticum/file?run=&amp;name=</code> (partition, rapport, copies d&#39;écran : archive locale, sinon médias Omeka S), <code>GET /api/chaoticum/contributions?run=</code>, <code>POST /api/chaoticum/contribution</code> (<code>{ run, rowId, url }</code> ou <code>{ run, rowId, remove: true }</code>), <code>POST /api/chaoticum/partition/screen</code> (<code>{ run, index, changes }</code> : type, durée, citation, diapo — reprise de la description et de la copie d&#39;écran de l&#39;index —, question, diagramme, consigne de contributions ; nouveau média <code>partition.json</code> dans Omeka S, l&#39;ancien est supprimé, nouvelles copies d&#39;écran déposées), <code>POST /api/chaoticum/partition/delete</code> (<code>{ run, omeka }</code> : dossier local de la partition et de ses séances ; avec <code>omeka</code>, item de configuration — ses médias avec lui — et items des séances dont <code>curation:data.runId</code> est la partition), <code>POST /api/chaoticum/partition/structure</code> (<code>{ run, op: insert|duplicate|move|delete, index, type?, to? }</code>), <code>POST /api/chaoticum/partition/regenerate</code> (<code>{ run, index, what: question|diagramme, hint? }</code> : nouvelle proposition non enregistrée, <code>regenerate.ts</code>), <code>POST /api/chaoticum/index/slide/analyze</code> (<code>{ key, run?, index? }</code>) et <code>POST /api/chaoticum/index/diigo-image/analyze</code> (<code>{ mediaId, run?, index? }</code>) — ces trois routes mesurent leur coût (<code>captureUsage</code>, <code>estimateImpact</code>) et, si la partition et l&#39;écran sont donnés, l&#39;enregistrent (<code>recordEditCost</code>) : <code>editCost</code> cumulé de l&#39;écran et de la partition, journal <code>editCosts</code>, et <code>edition</code> dans <code>curation:data</code> de l&#39;item de la partition (le coût de la génération reste dans <code>tokens</code> / <code>impact</code>) ; réponse <code>{ …, tokens, impact, cost, recorded, screenCost?, partitionCost? }</code> —, <code>POST /api/chaoticum/partition/settings</code> (<code>{ run, durationMinutes?, formUrl?, responsesUrl?, recompute?: proportionnel|poids }</code> : durée totale, formulaire et table Grist de la partition ; une nouvelle durée ou <code>recompute</code> recalcule le déroulé avec <code>spreadDuration</code> — part de chaque écran dans la durée actuelle, ou poids des types de la configuration — puis <code>retime</code> ; enregistrement local et dans Omeka S), <code>GET /api/chaoticum/index/search?kind=citation|diapo&amp;q=</code> (recherche locale dans les index, sans appel à Albert), <code>GET /api/chaoticum/index/screenshot?path=&amp;diapo=</code>, <code>GET /editeur-ecran.js</code> (module de l&#39;éditeur d&#39;écran, partagé par <code>chaoticum.html</code> et <code>jouer.html</code> : outils par type, éditeur visuel de diagramme qui lit et écrit le format de <code>buildMermaid</code>), <code>GET /api/chaoticum/slides</code>, <code>GET /api/chaoticum/index</code> (état des index RAG), <code>GET /api/chaoticum/frameable?url=</code>, <code>POST /api/chaoticum/participation</code>, <code>GET /api/chaoticum/participations?run=</code>, <code>GET /api/chaoticum/participation?run=&amp;id=</code>.</p>
-<h2 id="14-documentation-et-conteneur"><a class="anchor" href="#14-documentation-et-conteneur">#</a>14. Documentation et conteneur</h2>
->>>>>>> 38a32332f19bb66ccf5f69b7064f87eb2f6cc7c1
 <ul>
 <li><code>npm run docs</code> convertit <code>docs/*.md</code> en <code>docs/html/*.html</code> (script <code>scripts/build-docs.ts</code>, bibliothèque <strong>marked</strong> ; les diagrammes <strong>Mermaid</strong> sont rendus dans le navigateur ; une image markdown <code>![légende](img/x.png)</code> devient une figure légendée).</li>
 <li><code>npm run docs:captures [nom…]</code> reprend les copies d&#39;écran du guide utilisateur (<code>docs/img/*.png</code>, script <code>scripts/captures-docs.ts</code>, <strong>Playwright</strong>, fenêtre 1280×800) sur les trois serveurs locaux, qui doivent être lancés (<code>PAPER_URL</code>, <code>EXPLO_URL</code>, <code>CHAOTICUM_URL</code> pour d&#39;autres adresses) : chaque capture ouvre un onglet, joue ses actions (charger une analyse, ouvrir un agent, parcourir une partition sans enregistrer de séance) ; les identifiants de la page Paramètres sont masqués. Les captures montrent les données de la bibliothèque connectée : les reprendre sur une collection de démonstration avant publication.</li>

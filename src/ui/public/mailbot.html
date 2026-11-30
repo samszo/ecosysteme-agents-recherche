@@ -80,6 +80,15 @@
   .toast { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); background: var(--ink); color: var(--bg); padding: 8px 16px; border-radius: 8px; font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 10; }
   .toast.show { opacity: 1; }
   .hidden { display: none !important; }
+  /* barre d'enregistrement des réglages : toujours visible en bas de l'écran */
+  .savebar { position: sticky; bottom: 0; z-index: 4; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; box-shadow: var(--shadow); }
+  .savebar.dirty { border-color: var(--warn); }
+  .savebar.error { border-color: var(--err); }
+  .savebar .state { font-size: 14px; color: var(--muted); }
+  .savebar.dirty .state { color: var(--warn); font-weight: 600; }
+  .savebar.error .state { color: var(--err); font-weight: 600; }
+  .profile-index { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+  .profile-index a { cursor: pointer; }
   @media (max-width: 800px) { .split { grid-template-columns: 1fr; } }
 </style>
 </head>
@@ -179,7 +188,7 @@
   <!-- ======================= RÉGLAGES ======================= -->
   <div id="tab-settings" class="hidden">
     <div id="settings-form"></div>
-    <div class="toolbar"><div class="spacer"></div><button id="settings-save" class="btn primary">Enregistrer les réglages</button></div>
+    <div id="savebar" class="savebar"><span id="save-state" class="state">Réglages enregistrés</span><div class="spacer"></div><button id="settings-cancel" class="btn hidden">Annuler les modifications</button><button id="settings-save" class="btn primary">Enregistrer les réglages</button></div>
   </div>
 
   <!-- ======================= WORKFLOW ======================= -->
@@ -280,7 +289,6 @@ const SECTIONS = [
     ["zotero.collectionName", "Nom de la collection d'un profil", "text", "{{chercheur}} = nom ou adresse du chercheur ; créée au besoin (sauf collection choisie dans le profil)."],
     ["zotero.botCollection", "Collection de la boîte du mailbot", "collection", "Vide : collection nommée ci-dessous, créée au besoin."],
     ["zotero.botCollectionName", "Nom de la collection de la boîte du mailbot", "text"],
-    ["zotero.emailItems", "Une notice « courriel » par message (pièces jointes en enfants)", "bool"],
     ["zotero.maxAttachmentMb", "Taille maximale d'une pièce jointe (Mo)", "number"],
   ]],
   ["RAG Albert", "Messages et texte des pièces jointes dans une collection privée Albert par profil et une pour la boîte du mailbot. Une réponse s'appuie sur l'historique du chercheur concerné ; un mail au groupe sur tous les historiques.", [
@@ -339,34 +347,65 @@ function fieldEl(root, p, label, type, help, key = "") {
 const PROFILE_FIELDS = [
   ["researcher.email", "Adresse du chercheur", "email", "Propriétaire de la boîte historique (sens des messages)."],
   ["researcher.name", "Nom", "text"],
+  ["researcher.orcid", "ORCID", "orcid", "Identifiant ou URL ORCID : « Résumer depuis ORCID » rédige la présentation à partir de la fiche publique."],
   ["researcher.description", "Présentation pour les agents", "textarea", "Discipline, positions connues, ton des échanges."],
   ["recipients", "Destinataires (chercheurs)", "emails", "Une adresse par ligne : seuls les échanges du chercheur avec eux sont archivés ; le reste de sa boîte n'est pas lu."],
   ["folders", "Dossiers parcourus", "list", "Séparés par des virgules ; vide = boîte de réception + dossier des envoyés."],
-  ["since", "Début de l'historique", "date", "Vide : tout l'historique."],
+  ["since", "Début de l'historique", "datetime-local", "Date et heure incluses ; vide : depuis le premier message."],
+  ["until", "Fin de l'historique", "datetime-local", "Date et heure incluses ; vide : jusqu'aux derniers messages (suivi continu)."],
   ["zoteroCollection", "Collection Zotero", "collection", "Vide : collection « Mailbot – nom du chercheur » (Réglages › Zotero)."],
 ];
-const emptyProfile = id => ({ id, researcher: { email: "", name: "", description: "" }, recipients: [], folders: [], since: "", zoteroCollection: "" });
+const emptyProfile = id => ({ id, researcher: { email: "", name: "", description: "", orcid: "" }, recipients: [], folders: [], since: "", until: "", zoteroCollection: "" });
 // identifiants des profils déjà enregistrés : ils nomment les clés de connexion, on ne les renomme pas
 let savedProfileIds = new Set();
 
+// identifiant ORCID et bouton qui fait rédiger la présentation par l'agent (le résultat reste à enregistrer)
+function orcidField(pr, label, help, prefix) {
+  const id = `f-${prefix}orcid`;
+  const input = el("input", { id, value: pr.researcher.orcid ?? "", placeholder: "0000-0000-0000-0000", oninput: e => { pr.researcher.orcid = e.target.value.trim(); } });
+  const button = el("button", { className: "btn", type: "button", textContent: "Résumer depuis ORCID", onclick: async () => {
+    if (!pr.researcher.orcid) return toast("Saisir d'abord l'identifiant ORCID");
+    if (pr.researcher.description && !confirm("Remplacer la présentation actuelle par celle rédigée depuis ORCID ? (ses indications sont transmises à l'agent)")) return;
+    button.disabled = true; button.textContent = "Lecture de la fiche et rédaction…";
+    try {
+      const r = await api("/api/mailbot/orcid-profile", { method: "POST", body: { orcid: pr.researcher.orcid, description: pr.researcher.description } });
+      pr.researcher.orcid = r.orcid;
+      pr.researcher.description = r.description;
+      if (!pr.researcher.name && r.name) pr.researcher.name = r.name;
+      renderSettings(); markDirty();
+      toast(`Présentation rédigée (${r.works} travaux dans la fiche, ${r.tokens.toLocaleString("fr-FR")} tokens) : relire puis enregistrer`);
+    } catch (e) { toast("Erreur : " + e.message); button.disabled = false; button.textContent = "Résumer depuis ORCID"; }
+  } });
+  return el("div", { className: "field" }, el("label", { htmlFor: id, textContent: label }),
+    input, el("div", { style: "margin-top:6px" }, button), el("span", { className: "help", textContent: help }));
+}
+
+const profileLabel = pr => [pr.researcher.name, pr.researcher.email && `<${pr.researcher.email}>`].filter(Boolean).join(" ") || "(à renseigner)";
+
 function renderProfiles() {
-  const cards = config.profiles.map((pr, i) => el("div", { className: "card", style: "border:1px solid var(--line);border-radius:8px;padding:12px 14px;margin:10px 0" },
+  const cards = config.profiles.map((pr, i) => el("div", { id: `profile-${i}`, className: "card", style: "border:1px solid var(--line);border-radius:8px;padding:12px 14px;margin:10px 0" },
     el("div", { className: "toolbar" },
       el("strong", { textContent: `Profil « ${pr.id} »` }),
-      el("span", { className: "meta", textContent: `connexion : HISTORY_${pr.id.toUpperCase()}_IMAP_* (⚙ Paramètres, après enregistrement)` }),
+      savedProfileIds.has(pr.id)
+        ? el("span", { className: "badge success", textContent: "enregistré" })
+        : el("span", { className: "badge attente", textContent: "nouveau : non enregistré" }),
+      el("span", { className: "meta", textContent: savedProfileIds.has(pr.id) ? `connexion : HISTORY_${pr.id.toUpperCase()}_IMAP_* (⚙ Paramètres)` : "connexion à renseigner sur la page ⚙ Paramètres après l'enregistrement" }),
       el("div", { className: "spacer" }),
       config.profiles.length > 1 ? el("button", { className: "btn danger", textContent: "Retirer", onclick: () => {
         if (!confirm(`Retirer le profil « ${pr.id} » ? Ses messages déjà archivés restent dans l'archive, Omeka S, Zotero et Albert ; sa boîte ne sera plus lue.`)) return;
-        config.profiles.splice(i, 1); renderSettings();
+        config.profiles.splice(i, 1); renderSettings(); markDirty();
       } }) : null),
     el("div", { className: "grid" },
       savedProfileIds.has(pr.id) ? null : el("div", { className: "field" }, el("label", { textContent: "Identifiant" }),
         el("input", { value: pr.id, oninput: e => { pr.id = e.target.value.trim().toLowerCase(); } }),
         el("span", { className: "help", textContent: "Minuscules et chiffres (ex. dupont) ; non modifiable après enregistrement." })),
-      ...PROFILE_FIELDS.map(([p, label, type, help]) => fieldEl(pr, p, label, type, help, `${i}-`)))));
+      ...PROFILE_FIELDS.map(([p, label, type, help]) => type === "orcid" ? orcidField(pr, label, help, `${i}-`) : fieldEl(pr, p, label, type, help, `${i}-`)))));
   return el("section", { className: "card" },
     el("h2", { textContent: "Profils (chercheurs dont l'historique est archivé)" }),
-    el("p", { className: "lead", textContent: "Un profil par chercheur : sa boîte mail (connexion sur la page ⚙ Paramètres), ses destinataires et ses collections. La boîte du mailbot, les adresses autorisées, le groupe et la planification sont communs." }),
+    el("p", { className: "lead", textContent: "Un profil par chercheur : sa boîte mail (connexion sur la page ⚙ Paramètres), ses destinataires et ses collections. La boîte du mailbot, les adresses autorisées, le groupe et la planification sont communs. Les profils sont conservés avec les réglages : « Enregistrer les réglages », en bas de l'écran." }),
+    // sommaire : retrouver un profil dans la page
+    config.profiles.length > 1 ? el("div", { className: "profile-index" }, ...config.profiles.map((pr, i) =>
+      el("a", { className: "chip", textContent: `${pr.id} · ${profileLabel(pr)}`, onclick: () => $(`#profile-${i}`).scrollIntoView({ behavior: "smooth", block: "start" }) }))) : null,
     ...cards,
     el("button", { className: "btn", textContent: "+ Ajouter un profil", onclick: () => {
       const id = prompt("Identifiant du nouveau profil (minuscules et chiffres, ex. dupont) :", "");
@@ -374,7 +413,9 @@ function renderProfiles() {
       const clean = id.trim().toLowerCase();
       if (!/^[a-z0-9]{1,20}$/.test(clean)) return toast("Identifiant invalide : minuscules et chiffres, 20 caractères au plus");
       if (config.profiles.some(p => p.id === clean)) return toast("Ce profil existe déjà");
-      config.profiles.push(emptyProfile(clean)); renderSettings();
+      config.profiles.push(emptyProfile(clean)); renderSettings(); markDirty();
+      $(`#profile-${config.profiles.length - 1}`).scrollIntoView({ behavior: "smooth", block: "start" });
+      toast(`Profil « ${clean} » ajouté : le renseigner puis « Enregistrer les réglages »`);
     } }));
 }
 
@@ -397,10 +438,42 @@ async function loadSettings() {
 async function saveSettings(silent = false) {
   const r = await api("/api/mailbot/settings", { method: "POST", body: { config } });
   config = r.config;
+  // tout est enregistré (y compris depuis l'onglet Planification)
+  savedProfileIds = new Set(config.profiles.map(p => p.id));
+  dirty = false; setSaveState("clean", "Réglages enregistrés");
   if (!silent) toast("Réglages enregistrés");
   return r;
 }
-$("#settings-save").onclick = () => saveSettings().then(() => loadSettings()).then(() => { renderSettings(); toast("Réglages enregistrés ; connexion des nouveaux profils sur la page ⚙ Paramètres"); }).catch(e => toast("Erreur : " + e.message));
+// modifications non enregistrées : signalées dans la barre d'enregistrement et à la fermeture de la page
+let dirty = false;
+function setSaveState(state, text) {
+  $("#savebar").classList.toggle("dirty", state === "dirty");
+  $("#savebar").classList.toggle("error", state === "error");
+  $("#save-state").textContent = text;
+  $("#settings-cancel").classList.toggle("hidden", state === "clean");
+}
+function markDirty() { dirty = true; setSaveState("dirty", "Modifications non enregistrées"); }
+$("#settings-form").addEventListener("input", markDirty);
+$("#settings-form").addEventListener("change", markDirty);
+window.addEventListener("beforeunload", e => { if (dirty) { e.preventDefault(); e.returnValue = ""; } });
+$("#settings-cancel").onclick = async () => {
+  if (!confirm("Annuler les modifications non enregistrées ?")) return;
+  await loadSettings(); dirty = false; renderSettings(); setSaveState("clean", "Réglages enregistrés");
+};
+$("#settings-save").onclick = async e => {
+  const b = e.target; b.disabled = true;
+  const added = config.profiles.filter(p => !savedProfileIds.has(p.id)).map(p => p.id);
+  try {
+    await saveSettings(true);
+    await loadSettings();
+    dirty = false; renderSettings();
+    setSaveState("clean", `Réglages enregistrés à ${new Date().toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}${added.length ? ` ; connexion de ${added.map(id => `« ${id} »`).join(", ")} à renseigner sur la page ⚙ Paramètres` : ""}`);
+    toast("Réglages enregistrés");
+  } catch (err) {
+    // erreur de validation : affichée dans la barre tant qu'elle n'est pas corrigée
+    setSaveState("error", "Non enregistré : " + err.message);
+  } finally { b.disabled = false; }
+};
 
 // ==========================================
 // Brouillons
@@ -520,7 +593,7 @@ async function showMessage(id) {
     el("div", { className: "meta", textContent: `${fmtDate(m.date)} · de ${who(m.from)} · à ${m.to.map(who).join(", ")}${m.cc.length ? ` · copie ${m.cc.map(who).join(", ")}` : ""}` }),
     el("div", { className: "toolbar", style: "margin:8px 0" },
       m.omekaItemId && omekaAdmin ? el("a", { className: "chip", href: omekaAdmin + m.omekaItemId, target: "_blank", rel: "noopener", textContent: `Omeka S ${m.omekaItemId}` }) : null,
-      m.zoteroKey ? el("span", { className: "chip", textContent: `Zotero ${m.zoteroKey}` }) : null,
+      m.zoteroKey && m.zoteroKey !== "-" ? el("span", { className: "chip", textContent: `Zotero ${m.zoteroKey}` }) : null,
       m.albertDocumentId ? el("span", { className: "chip", textContent: `Albert ${m.albertDocumentId}` }) : null,
       m.draftId ? el("span", { className: "chip", textContent: `envoyé par mailbot (${m.draftId})` }) : null),
     el("div", { className: "mailtext", textContent: m.text || "(message sans texte)" }),

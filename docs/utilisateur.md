@@ -491,7 +491,7 @@ Dans **Partitions et séances**, **Supprimer** propose de retirer la partition d
 
 ### Rejouer une séance
 
-**Séances** (dans la liste des partitions) affiche les séances jouées, leur rapport et la partition ; **Rejouer** ouvre le lecteur en mode rejeu : les écrans défilent selon les temps enregistrés, à la vitesse choisie (×1 à ×30), et les contributions apparaissent au moment où elles ont été reçues et affichées. Lecture et pause : bouton ⏯ ou barre d'espace.
+**Séances** (dans la liste des partitions) affiche les séances jouées, leur rapport et la partition ; **Rejouer** ouvre le lecteur en mode rejeu : les écrans défilent selon les temps enregistrés, à la vitesse choisie (×1 à ×30), et les contributions apparaissent au moment où elles ont été reçues et affichées. Un écran resté affiché très longtemps pendant la séance (pause, séance reprise plus tard) est rejoué au plus 10 minutes (réglage « Durée maximale d'un écran au rejeu » de la configuration). Lecture et pause : bouton ⏯ ou barre d'espace.
 
 ![Partitions et séances : Jouer, Séances (rejeu) et Supprimer](img/chaoticum-partitions.png)
 
@@ -504,7 +504,7 @@ Dans **Partitions et séances**, **Supprimer** propose de retirer la partition d
 
 Chaque profil a ses propres collections Zotero et Albert : les historiques des chercheurs ne sont pas mélangés. Une réponse du mailbot s'appuie sur l'historique du chercheur concerné par l'échange ; un mail au groupe, sur l'ensemble des historiques.
 
-1. **Synchronisation** : les messages suivis des deux boîtes sont archivés dans **Omeka S** (un item par message, pièces jointes en médias), indexés dans le **RAG d'Albert** (texte des messages et des pièces jointes) ; les pièces jointes sont aussi déposées dans une **collection Zotero** (une notice « courriel » par message).
+1. **Synchronisation** : les messages suivis des deux boîtes sont archivés dans **Omeka S** (un item par message, pièces jointes en médias ; l'expéditeur et chaque destinataire ont leur propre item *Personne*, identifié par son adresse mail et relié au message), indexés dans le **RAG d'Albert** (texte des messages et des pièces jointes) ; les **pièces jointes** — et elles seules, pas le mail — sont aussi déposées dans une **collection Zotero**.
 2. **Réponses contradictoires** : chaque nouveau mail reçu par le mailbot d'une **adresse autorisée** et resté sans réponse reçoit un **brouillon** rédigé par l'agent *Contradicteur* : il reconnaît ce qui est solide puis développe deux à quatre objections, appuyées sur les archives et les références de la collection, et termine par des questions. **Rien n'est envoyé sans votre validation.**
 3. **Mails au groupe** : à la fréquence choisie, l'agent *Rédacteur de courriels* écrit de lui-même à un **groupe de chercheurs** (un seul mail adressé à tout le groupe), à partir des échanges du mailbot et des historiques des chercheurs ; ces mails partent directement, ou passent eux aussi par la validation si vous le demandez.
 
@@ -517,7 +517,7 @@ Chaque mail rédigé par un agent se termine par une **signature** qui le signal
    - **Boîte du mailbot** : serveur IMAP (ex. `mail.infomaniak.com`, port 993) et serveur SMTP (port **465**, ou 587 ; ne pas reprendre le port IMAP 993) ; l'identifiant et le mot de passe saisis pour l'un servent à l'autre s'ils sont laissés vides.
    - « Enregistrer et tester les connexions » lit chaque boîte sans rien modifier et vérifie le SMTP sans rien envoyer. La clé Zotero doit avoir le **droit d'écriture** pour déposer les pièces jointes.
 2. **Réglages** :
-   - **Profils** : un profil (`principal`) existe déjà ; « + Ajouter un profil » en crée un autre (identifiant court en minuscules, ex. `dupont`, non modifiable ensuite). Pour chacun : l'adresse du chercheur, son nom, une courte présentation pour les agents, ses **destinataires** (une adresse par ligne), la date de début de l'historique et, si besoin, une collection Zotero existante. Après l'enregistrement, renseigner sa connexion sur la page ⚙ Paramètres ;
+   - **Profils** : un profil (`principal`) existe déjà ; « + Ajouter un profil » en crée un autre (identifiant court en minuscules, ex. `dupont`, non modifiable ensuite). Pour chacun : l'adresse du chercheur, son nom, une courte présentation pour les agents (ou son identifiant **ORCID** puis « Résumer depuis ORCID » : un agent la rédige à partir de sa fiche publique — biographie, parcours, travaux récents —, à relire avant d'enregistrer), ses **destinataires** (une adresse par ligne), la **plage de l'historique** (début et fin, date et heure, bornes incluses ; sans fin, les nouveaux échanges continuent d'être archivés) et, si besoin, une collection Zotero existante. Un nouveau profil porte la mention « nouveau : non enregistré » jusqu'à l'enregistrement : la barre en bas de l'écran (« Enregistrer les réglages ») signale les modifications en attente et affiche les erreurs de saisie ; le sommaire en tête de la section mène à chaque profil. Après l'enregistrement, renseigner sa connexion sur la page ⚙ Paramètres ;
    - **Boîte du mailbot** : les **adresses autorisées** (seuls leurs mails reçoivent un brouillon de réponse) et le **groupe** des mails planifiés (membres visibles de tous, ou en copie cachée) ;
    - les collections (par défaut « Mailbot – nom du chercheur » pour chaque profil, « Mailbot – échanges du mailbot » pour la boîte du mailbot, créées au besoin) et l'adresse de l'**administrateur** prévenu à chaque nouveau brouillon.
 3. **Synchroniser** (bouton en haut à droite) : la première synchronisation archive l'historique par lots (200 messages par boîte et par exécution par défaut ; relancer jusqu'à ce qu'il n'y ait plus de nouveaux messages). Le journal s'affiche dans l'onglet **Exécution**.
@@ -539,7 +539,7 @@ Deux échéances, en expressions **cron** (minute heure jour-du-mois mois jour-d
 
 ### Archives et exécutions
 
-L'onglet **Archives** résume les messages archivés (par profil et par boîte : historiques ou boîte du mailbot, pièces jointes, état de l'archivage dans Omeka S, Zotero et le RAG) et affiche chaque message, avec le lien vers son item Omeka S et le téléchargement de ses pièces jointes. L'onglet **Exécutions** liste les synchronisations et mails planifiés passés, avec leur rapport (messages archivés, brouillons, consommation de tokens et coût). Les instructions et demandes des deux agents se modifient dans l'onglet **Workflow**.
+L'onglet **Archives** résume les messages archivés (par profil et par boîte : historiques ou boîte du mailbot, pièces jointes, état de l'archivage dans Omeka S, Zotero et le RAG) et affiche chaque message, avec le lien vers son item Omeka S et le téléchargement de ses pièces jointes. L'onglet **Exécutions** liste les synchronisations et mails planifiés passés, avec leur rapport (messages archivés, brouillons, consommation de tokens et coût). Les instructions et demandes des agents se modifient dans l'onglet **Workflow**.
 
 ## 6. Ce qui est enregistré dans Omeka S
 

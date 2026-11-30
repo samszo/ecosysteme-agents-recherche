@@ -61,7 +61,9 @@ export const defaultChaoticumConfig = {
   seed: "",
 
   // chronomètre : vert jusqu'à warning × durée prévue, orange jusqu'à danger × durée, rouge au-delà
-  timer: { warning: 1, danger: 1.25 },
+  // replayMaxSeconds : durée maximale d'un passage d'écran pendant le rejeu (une séance reprise après
+  // une longue pause enregistre des heures sur un écran : le rejeu resterait bloqué)
+  timer: { warning: 1, danger: 1.25, replayMaxSeconds: 600 },
 
   // citations : annotations (surlignages) et notes de la bibliothèque Zotero ou d'une collection
   citations: {

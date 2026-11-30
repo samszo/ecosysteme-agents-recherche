@@ -1,7 +1,7 @@
 import { createStep } from "@mastra/core/workflows";
 import fs from "fs";
 import path from "path";
-import { addressList, mailbotConfig, profileById, ATTACHMENTS_DIR, type MailbotConfig } from "../../../config/mailbot";
+import { addressList, historyRange, mailbotConfig, profileById, ATTACHMENTS_DIR, type MailbotConfig } from "../../../config/mailbot";
 import { boxLabel, downloadMessages, historyBox, listEnvelopes, mailFolders, openImap, parseMessage, type MailBox } from "../../../lib/mail/imap";
 import { listDrafts, messageKey, readMessages, sha1, stripQuoted, writeMessages, type MailMessage } from "../../../lib/mail/store";
 
@@ -11,9 +11,9 @@ const safeName = (s: string) => s.replace(/[\\/:*?"<>|\x00-\x1f]+/g, "_").slice(
 function boxScope(config: MailbotConfig, box: MailBox, env: Record<string, string | undefined>) {
   if (box !== "bot") {
     const p = profileById(config, box.slice(8))!;
-    return { owner: p.researcher.email.trim().toLowerCase(), addresses: addressList(p.recipients), folders: p.folders, since: p.since };
+    return { owner: p.researcher.email.trim().toLowerCase(), addresses: addressList(p.recipients), folders: p.folders, range: historyRange(p) };
   }
-  return { owner: (env.MAIL_FROM || env.SMTP_USER || env.BOT_IMAP_USER || "").trim().toLowerCase(), addresses: addressList([...config.bot.allowed, ...config.bot.group]), folders: config.bot.folders, since: "" };
+  return { owner: (env.MAIL_FROM || env.SMTP_USER || env.BOT_IMAP_USER || "").trim().toLowerCase(), addresses: addressList([...config.bot.allowed, ...config.bot.group]), folders: config.bot.folders, range: { since: null, until: null } };
 }
 
 // profil d'un message de la boîte du mailbot : le premier dont le chercheur ou un destinataire participe à l'échange
@@ -34,7 +34,7 @@ async function fetchBox(config: MailbotConfig, box: MailBox, knownIds: Set<strin
   const added: MailMessage[] = [];
   try {
     const folders = await mailFolders(client, scope.folders);
-    const envelopes = await listEnvelopes(client, folders, scope.addresses, scope.since || undefined);
+    const envelopes = await listEnvelopes(client, folders, scope.addresses, scope.range);
     // nouveaux messages (absents de l'index), les plus anciens d'abord ; un message présent dans deux dossiers n'est lu qu'une fois
     const seen = new Set<string>();
     const fresh = envelopes

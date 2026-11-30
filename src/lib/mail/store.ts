@@ -44,6 +44,8 @@ export interface MailMessage {
   attachments: MailAttachment[];
   archivedAt: string;
   omekaItemId?: number | null;
+  // item du message relié aux items foaf:Person de l'expéditeur et des destinataires
+  omekaPeople?: boolean;
   zoteroKey?: string | null;
   albertDocumentId?: number | null;
   // envoyé par mailbot (brouillon validé ou mail planifié)

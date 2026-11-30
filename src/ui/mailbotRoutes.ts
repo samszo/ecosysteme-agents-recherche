@@ -5,9 +5,10 @@ import fs from "fs";
 import path from "path";
 import type { Omk } from "../lib/omeka/omk";
 import { writeConfigOverride } from "../config/store";
-import { defaultMailbotConfig, MAILBOT_CONFIG_FILE, PROFILE_ID, RUNS_DIR, type MailbotConfig } from "../config/mailbot";
+import { dateTimeBound, DATE_TIME, defaultMailbotConfig, MAILBOT_CONFIG_FILE, PROFILE_ID, RUNS_DIR, type MailbotConfig } from "../config/mailbot";
 import { listDrafts, readDraft, readMessages, saveDraft, type MailDraft } from "../lib/mail/store";
-import { composeMail, draftReply, sendDraft } from "../lib/mail/generate";
+import { composeMail, draftReply, profileFromOrcid, sendDraft } from "../lib/mail/generate";
+import { normalizeOrcid } from "../lib/orcid/orcid";
 import { cronError, nextRun, parseCron } from "../lib/mail/cron";
 import { usageSummary } from "../lib/metrics/usage";
 
@@ -171,6 +172,16 @@ export function mailbotRoutes(ctx: Ctx): { routes: Record<string, Handler>; star
         if (!PROFILE_ID.test(String(p?.id ?? ""))) return ctx.sendJson(res, 400, { error: `Identifiant de profil invalide : « ${p?.id ?? ""} » (minuscules et chiffres, 20 caractères au plus)` });
         if (ids.has(p.id)) return ctx.sendJson(res, 400, { error: `Identifiant de profil en double : ${p.id}` });
         ids.add(p.id);
+        p.since = dateTimeBound(p.since, "00:00");
+        p.until = dateTimeBound(p.until, "23:59");
+        for (const [k, label] of [["since", "début"], ["until", "fin"]] as const)
+          if (p[k] && !DATE_TIME.test(p[k])) return ctx.sendJson(res, 400, { error: `Profil ${p.id} : ${label} de l'historique invalide (date et heure attendues)` });
+        if (p.since && p.until && p.since > p.until) return ctx.sendJson(res, 400, { error: `Profil ${p.id} : le début de l'historique est postérieur à sa fin` });
+        if (p.researcher?.orcid) {
+          const orcid = normalizeOrcid(p.researcher.orcid);
+          if (!orcid) return ctx.sendJson(res, 400, { error: `Profil ${p.id} : identifiant ORCID invalide` });
+          p.researcher.orcid = orcid;
+        }
         if (p.researcher?.email && !isAddress(p.researcher.email)) return ctx.sendJson(res, 400, { error: `Profil ${p.id} : adresse du chercheur invalide` });
         const bad = (Array.isArray(p.recipients) ? p.recipients : []).filter((a: unknown) => !isAddress(a));
         if (bad.length) return ctx.sendJson(res, 400, { error: `Profil ${p.id} : adresse(s) invalide(s) parmi les destinataires : ${bad.join(", ")}` });
@@ -273,6 +284,18 @@ export function mailbotRoutes(ctx: Ctx): { routes: Record<string, Handler>; star
       ctx.sendJson(res, 200, saveDraft(ctx.config(), d, "rejet", typeof body.note === "string" ? body.note.slice(0, 1000) : undefined));
     },
     // nouvelle rédaction (agent) avec une précision de l'administrateur ; remplace le texte du brouillon, coût renvoyé
+    // présentation d'un chercheur résumée depuis ORCID (non enregistrée : la page la place dans le formulaire)
+    "POST /api/mailbot/orcid-profile": async (req, res) => {
+      const body = await ctx.readBody(req);
+      const before = usageSummary().totalTokens;
+      try {
+        const r = await profileFromOrcid(String(body.orcid ?? "").slice(0, 100), typeof body.description === "string" ? body.description.slice(0, 5000) : "", ctx.config());
+        ctx.sendJson(res, 200, { ...r, tokens: usageSummary().totalTokens - before });
+      } catch (e) {
+        ctx.sendJson(res, /invalide/.test((e as Error).message) ? 400 : 502, { error: (e as Error).message });
+      }
+    },
+
     "POST /api/mailbot/drafts/regenerate": async (req, res) => {
       const body = await ctx.readBody(req);
       const d = draftOr404(res, body.id);

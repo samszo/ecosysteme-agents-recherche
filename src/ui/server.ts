@@ -13,7 +13,7 @@ import { defaultWorkflowConfig } from "../config";
 import { defaultExploConfig, EXPLO_CONFIG_FILE, RUNS_DIR } from "../config/explo";
 import { defaultChaoticumConfig, CHAOTICUM_CONFIG_FILE } from "../config/chaoticum";
 import { chaoticumRoutes } from "./chaoticumRoutes";
-import { addressList, defaultMailbotConfig, historyEnvPrefix, normalizeMailbotConfig, MAILBOT_CONFIG_FILE } from "../config/mailbot";
+import { addressList, defaultMailbotConfig, historyEnvPrefix, historyRange, normalizeMailbotConfig, MAILBOT_CONFIG_FILE } from "../config/mailbot";
 import { mailbotRoutes } from "./mailbotRoutes";
 import { checkImap, historyBox } from "../lib/mail/imap";
 import { checkSmtp } from "../lib/mail/smtp";
@@ -358,7 +358,7 @@ async function checkConnections() {
     const mc = currentMailbotConfig();
     for (const p of mc.profiles) {
       const label = `Boîte historique « ${p.id} » (IMAP)`;
-      try { result[`imapHistory-${p.id}`] = { ok: true, label, message: await checkImap(env, historyBox(p.id), addressList(p.recipients), p.folders) }; }
+      try { result[`imapHistory-${p.id}`] = { ok: true, label, message: await checkImap(env, historyBox(p.id), addressList(p.recipients), p.folders, historyRange(p)) }; }
       catch (e) { result[`imapHistory-${p.id}`] = { ok: false, label, message: (e as Error).message }; }
     }
     try { result.imapBot = { ok: true, message: await checkImap(env, "bot", addressList([...mc.bot.allowed, ...mc.bot.group]), mc.bot.folders) }; }

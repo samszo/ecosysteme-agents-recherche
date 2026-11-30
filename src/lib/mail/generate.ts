@@ -9,6 +9,8 @@ import { askAgent } from "../../agents/ask";
 import { agentText } from "../../agents/overrides";
 import { contradictorAgent, contradictorSchema, CONTRADICTOR_PROMPT } from "../../agents/contradictorAgent";
 import { mailComposerAgent, mailComposerSchema, MAIL_COMPOSER_PROMPT } from "../../agents/mailComposerAgent";
+import { researcherProfileAgent, researcherProfileSchema, RESEARCHER_PROFILE_PROMPT } from "../../agents/researcherProfileAgent";
+import { fetchOrcidRecord, normalizeOrcid, orcidDigest, orcidName } from "../orcid/orcid";
 import { workflowConfig } from "../../config";
 import { addressList, collectionNames, profileById, type MailbotConfig, type MailbotProfile } from "../../config/mailbot";
 import { messageDigest, saveDraft, sha1, threadOf, type MailDraft, type MailMessage } from "./store";
@@ -228,4 +230,15 @@ export async function notifyAdmin(drafts: MailDraft[], config: MailbotConfig, en
   } catch (e) {
     console.warn("⚠️ Notification de l'administrateur impossible :", (e as Error).message);
   }
+}
+
+// présentation d'un chercheur pour les agents, résumée depuis sa fiche ORCID publique (Réglages › Profils)
+export async function profileFromOrcid(input: string, existing: string, config: MailbotConfig) {
+  const orcid = normalizeOrcid(input);
+  if (!orcid) throw new Error("Identifiant ORCID invalide (forme 0000-0000-0000-0000, clé de contrôle comprise)");
+  const record = await fetchOrcidRecord(orcid);
+  const { text, works } = orcidDigest(record, config.orcid.worksLimit);
+  const prompt = fill(agentText("researcher-profile-agent", "prompt", RESEARCHER_PROFILE_PROMPT), { orcid, fiche: text, existant: existing.trim() || "(aucun)" });
+  const res = await askAgent(researcherProfileAgent, { model: config.models.analytics, source: "Présentation du chercheur depuis ORCID (researcherProfileAgent)", prompt, schema: researcherProfileSchema });
+  return { orcid, name: res.object?.name || orcidName(record), description: String(res.object?.description ?? "").trim(), works };
 }

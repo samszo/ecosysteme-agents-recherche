@@ -12,6 +12,7 @@ import { SLIDE_DESCRIBER_INSTRUCTIONS } from "../agents/slideDescriberAgent";
 import { EDITOR_INSTRUCTIONS } from "../agents/editorAgent";
 import { IMAGE_DESCRIBER_INSTRUCTIONS } from "../agents/imageDescriberAgent";
 import { CONTRADICTOR_INSTRUCTIONS, CONTRADICTOR_PROMPT } from "../agents/contradictorAgent";
+import { RESEARCHER_PROFILE_INSTRUCTIONS, RESEARCHER_PROFILE_PROMPT } from "../agents/researcherProfileAgent";
 import { MAIL_COMPOSER_INSTRUCTIONS, MAIL_COMPOSER_PROMPT } from "../agents/mailComposerAgent";
 
 export type ModelRole = "analytique" | "rapide" | "vision";
@@ -57,6 +58,8 @@ export const AGENTS: Record<string, AgentInfo> = {
     promptHelp: "Variables : {{correspondant}} (auteur du mail et chercheur dont l'historique est archivé), {{message}} (mail à contredire), {{fil}} (messages précédents du fil), {{extraits}} (RAG, numérotés), {{references}} (notices de la collection Zotero). La réponse suit un schéma (sujet, corps, objections et extraits utilisés)." },
   "mail-composer-agent": { id: "mail-composer-agent", usageTag: "(mailComposerAgent)", estimate: { inputTokens: 4500, outputTokens: 600, callsPerRun: 1 }, name: "Rédacteur de courriels", role: "écrit au groupe de chercheurs à l'initiative de mailbot, selon la planification", model: "analytique", instructions: MAIL_COMPOSER_INSTRUCTIONS, prompt: MAIL_COMPOSER_PROMPT,
     promptHelp: "Variables : {{correspondant}} (groupe et chercheur), {{consigne}} (Réglages › Mails planifiés), {{archives}} (derniers échanges du mailbot), {{historique}} (derniers échanges de l'historique du chercheur), {{extraits}} (RAG, numérotés), {{references}} (notices de la collection Zotero, les moins citées d'abord). La réponse suit un schéma (sujet, corps)." },
+  "researcher-profile-agent": { id: "researcher-profile-agent", usageTag: "(researcherProfileAgent)", estimate: { inputTokens: 2000, outputTokens: 350, callsPerRun: 1 }, name: "Portraitiste ORCID", role: "résume la fiche ORCID publique d'un chercheur en présentation pour les agents (Réglages › Profils)", model: "analytique", instructions: RESEARCHER_PROFILE_INSTRUCTIONS, prompt: RESEARCHER_PROFILE_PROMPT,
+    promptHelp: "Variables : {{orcid}} (identifiant), {{fiche}} (fiche ORCID : biographie, mots-clés, parcours, financements, travaux les plus récents), {{existant}} (présentation déjà saisie). La réponse suit un schéma (nom, présentation)." },
 };
 
 export const DIAGRAMS: Record<"paper" | "explo" | "chaoticum" | "mailbot", WorkflowDiagram> = {
@@ -120,6 +123,7 @@ export const DIAGRAMS: Record<"paper" | "explo" | "chaoticum" | "mailbot", Workf
     ],
     outside: [
       { id: "regenerate", label: "Nouvelle proposition", description: "Onglet Brouillons : nouvelle rédaction d'un brouillon avec une précision de l'administrateur", agents: ["contradictor-agent", "mail-composer-agent"] },
+      { id: "orcid-profile", label: "Présentation depuis ORCID", description: "Réglages › Profils : présentation du chercheur pour les agents résumée depuis sa fiche ORCID publique", agents: ["researcher-profile-agent"] },
     ],
   },
 };

@@ -161,6 +161,7 @@ Hors de `src/` : `docs/` (documentation, `grille_annotation.md`), `scripts/build
 | `editorAgent` | rapide | chaoticumSeminario : raccourcit une question de plus de 15 mots |
 | `contradictorAgent` | analytique (`mailbot.models.analytics`) | mailbot : réponse contradictoire argumentée à un mail reçu par le mailbot d'une adresse autorisée (sujet, corps, objections et extraits), brouillon soumis à l'administrateur |
 | `mailComposerAgent` | analytique (`mailbot.models.analytics`) | mailbot : mail adressé au groupe à l'initiative de mailbot, à partir des archives (échanges du mailbot et historique du chercheur), du RAG et de la collection Zotero |
+| `researcherProfileAgent` | analytique (`mailbot.models.analytics`) | mailbot (Réglages › Profils, route `orcid-profile`) : présentation d'un chercheur pour les agents (nom, paragraphe) résumée depuis sa fiche ORCID publique (`src/lib/orcid/orcid.ts` : API publique `pub.orcid.org/v3.0/<id>/record`, sans clé ; biographie, mots-clés, liens, parcours, financements, `orcid.worksLimit` travaux les plus récents) |
 
 Les agents de chaoticumSeminario portent les consignes stables (rôle, style, contraintes) ; les étapes ne leur passent que les données et le schéma de sortie. Ils sont appelés par `askAgent` (`src/agents/ask.ts`) : modèle de la configuration passé par le contexte de requête (`requestContext.set("model", …)`, l'agent le lit dans sa fonction `model`), sortie structurée (`structuredOutput: { schema }`, validée par zod) et comptage des tokens (`recordUsage`). Les appels envoyés à Albert sont identiques à un appel direct (consignes en message système, `response_format` JSON, images en `image_url`).
 | `librarianAgent`, `wikiArchitectAgent`, `ontologistAgent` | rapide / analytique | agents outillés disponibles pour un usage conversationnel |
@@ -364,13 +365,21 @@ erDiagram
     COURRIEL {
         classe bibo_Email "mailbot, omeka.emailClass"
         dcterms_identifier messageId "Message-ID"
-        dcterms_creator expediteur "adresse"
-        bibo_recipient destinataires "repli dcterms:audience"
+        dcterms_creator expediteur "lien vers PERSONNE (omeka.senderTerm)"
+        bibo_recipient destinataires "liens vers PERSONNE, copies comprises (omeka.recipientTerm, repli dcterms:audience)"
         dcterms_description texte "corps du message"
         curation_data json "en-têtes, sens, brouillon"
         medias pieces "pièces jointes"
     }
+    PERSONNE {
+        classe foaf_Person "mailbot, omeka.personClass"
+        foaf_mbox adresse "clé : URI mailto:adresse (minuscules)"
+        foaf_name nom "nom affiché dans les en-têtes, s'il est connu"
+        dcterms_title titre "nom, sinon adresse"
+    }
     COURRIEL }o--o| COURRIEL : "dcterms:relation (réponse)"
+    COURRIEL }o--|| PERSONNE : "dcterms:creator (expéditeur)"
+    COURRIEL }o--|{ PERSONNE : "bibo:recipient (destinataires)"
     DOCUMENT }o--|{ COLLECTION : "dcterms:isPartOf"
     REPONSE_RAG }o--o| PROMPT_RAG : "dcterms:source"
     REPONSE_RAG }o--o{ DOCUMENT : "dcterms:references"
@@ -639,6 +648,7 @@ flowchart TD
 | `selection.byTheme`, `selection.citationCandidates`, `selection.slideShortlist` | choix orienté par le thème |
 | `screens`, `durationMinutes`, `pattern`, `weights`, `seed` | partition |
 | `timer.warning`, `timer.danger` | seuils du chronomètre (× durée prévue) |
+| `timer.replayMaxSeconds` | durée maximale d'un passage d'écran au rejeu, en secondes (600) : une pause ou une séance reprise plus tard ne bloque pas le rejeu ; lu dans la partition, 600 par défaut pour les partitions antérieures |
 | `citations.scope`, `citations.collection`, `includeNotes`, `minLength`, `maxLength` | citations Zotero |
 | `slides.siteUrl`, `localDir`, `repo`, `docsPath`, `exclude`, `viewport`, `settleMs` | diapos ConfErrance |
 | `grist.formUrl`, `responsesUrl`, `urlColumn`, `nameColumn`, `dateColumn`, `pollSeconds`, `moderation` | contributions |
@@ -662,8 +672,8 @@ flowchart TD
     IN([compose ?]) --> F[fetch-mails<br/>boîte historique de chaque profil : chercheur ↔ destinataires<br/>boîte du mailbot : adresses autorisées et groupe<br/>pièces jointes → resultats/mailbot/pieces/]
     F --> PAR
     subgraph PAR[parallèle]
-        O[archive-omeka<br/>item bibo:Email + médias]
-        Z[zotero-attachments<br/>notice courriel + fichiers]
+        O[archive-omeka<br/>item bibo:Email + médias<br/>items foaf:Person liés]
+        Z[zotero-attachments<br/>pièces jointes seules]
         R[mail-rag-index<br/>messages et pièces jointes<br/>→ collection Albert]
     end
     PAR --> D[draft-replies<br/>contradictorAgent<br/>→ brouillons en attente]
@@ -676,10 +686,10 @@ flowchart TD
 
 | Élément | Rôle |
 |---|---|
-| `fetch-mails` (`imap.ts` : `openImap`, `mailFolders`, `listEnvelopes`, `downloadMessages`, `parseMessage`) | boîtes lues l'une après l'autre : la boîte historique de chaque profil (`openImap(env, "history:<profil>")`, connexion `HISTORY_<PROFIL>_IMAP_*`), puis la boîte du mailbot (`"bot"`) ; une boîte injoignable n'empêche pas de lire les autres, l'étape échoue si aucune des boîtes à lire n'est lisible ; une boîte sans adresse à suivre n'est pas lue. Dossiers de la configuration (`profiles[].folders`, `bot.folders`), sinon boîte de réception + dossier des envoyés (attribut `\Sent`, ou nom usuel) ; une recherche IMAP `from` / `to` / `cc` par adresse suivie (`profiles[].recipients`, depuis `profiles[].since` ; `bot.allowed` + `bot.group`) ; seules les enveloppes absentes de l'index sont téléchargées (Message-ID ; un message présent dans les deux boîtes n'est archivé qu'une fois), les plus anciennes d'abord, `mailbox.maxNewMessages` par boîte et par exécution ; sens : `sortant` si l'expéditeur est le propriétaire de la boîte (`profiles[].researcher.email`, ou `MAIL_FROM` / `SMTP_USER` pour le mailbot) ; analyse par `mailparser` (texte, ou HTML converti par `htmlToText`), citations retirées (`stripQuoted`) ; pièces jointes (hors images intégrées) écrites dans `pieces/<id>/` avec leur empreinte SHA-1 ; un message envoyé par mailbot est rattaché à son brouillon (`draftId`) |
+| `fetch-mails` (`imap.ts` : `openImap`, `mailFolders`, `listEnvelopes`, `downloadMessages`, `parseMessage`) | boîtes lues l'une après l'autre : la boîte historique de chaque profil (`openImap(env, "history:<profil>")`, connexion `HISTORY_<PROFIL>_IMAP_*`), puis la boîte du mailbot (`"bot"`) ; une boîte injoignable n'empêche pas de lire les autres, l'étape échoue si aucune des boîtes à lire n'est lisible ; une boîte sans adresse à suivre n'est pas lue. Dossiers de la configuration (`profiles[].folders`, `bot.folders`), sinon boîte de réception + dossier des envoyés (attribut `\Sent`, ou nom usuel) ; une recherche IMAP `from` / `to` / `cc` par adresse suivie (`profiles[].recipients`, dans la plage `profiles[].since` – `profiles[].until` ; `bot.allowed` + `bot.group`) ; la plage est demandée au serveur au jour près (`SINCE` / `BEFORE`, avec une marge d'un jour) puis appliquée à la minute sur la date des enveloppes ; seules les enveloppes absentes de l'index sont téléchargées (Message-ID ; un message présent dans les deux boîtes n'est archivé qu'une fois), les plus anciennes d'abord, `mailbox.maxNewMessages` par boîte et par exécution ; sens : `sortant` si l'expéditeur est le propriétaire de la boîte (`profiles[].researcher.email`, ou `MAIL_FROM` / `SMTP_USER` pour le mailbot) ; analyse par `mailparser` (texte, ou HTML converti par `htmlToText`), citations retirées (`stripQuoted`) ; pièces jointes (hors images intégrées) écrites dans `pieces/<id>/` avec leur empreinte SHA-1 ; un message envoyé par mailbot est rattaché à son brouillon (`draftId`) |
 | index local (`store.ts`) | `resultats/mailbot/messages.json` : identifiant stable (`messageKey` : SHA-1 du Message-ID), boîte (`history` / `bot`), profil, en-têtes, sens (`entrant` / `sortant`), texte, pièces jointes, et marqueurs d'archivage (`omekaItemId`, `zoteroKey`, `albertDocumentId`, et par pièce jointe `omekaMediaId`, `zoteroKey`, `albertDocumentId`) ; `writeMessages` fusionne les mises à jour partielles (pièces jointes par empreinte et nom), écriture atomique. Chaque étape traite les messages qui n'ont pas encore **son** marqueur : un service indisponible est repris à l'exécution suivante |
-| `archive-omeka` | un item par message : classe `omeka.emailClass` (`bibo:Email`, si présente), `dcterms:type` `omeka.emailType`, `dcterms:identifier` = Message-ID (recherché avant création), `dcterms:title` sujet, `dcterms:creator` expéditeur, destinataires dans `omeka.recipientTerm` (`bibo:recipient`, repli `dcterms:audience`), `dcterms:date`, `dcterms:description` texte, `dcterms:relation` vers le message auquel il répond, `curation:data` (boîte, profil, en-têtes, sens, dossier, brouillon) ; pièces jointes en médias (`uploadWithFallback`) |
-| `zotero-attachments` | messages regroupés par collection cible : celle du profil (`profiles[].zoteroCollection`, sinon collection nommée `zotero.collectionName`, créée au besoin), ou celle de la boîte du mailbot (`zotero.botCollection`, sinon `botCollectionName`) ; avec `zotero.emailItems`, une notice `email` (sujet, auteur, destinataires, date, texte en résumé, `extra` : Message-ID) et les fichiers en pièces jointes enfants, sinon des pièces jointes isolées ; marqueur `mailbot:<id>` pour l'idempotence ; fichiers de plus de `zotero.maxAttachmentMb` ignorés. La clé API Zotero doit avoir le droit d'écriture |
+| `archive-omeka` | un item par message : classe `omeka.emailClass` (`bibo:Email`, si présente), `dcterms:type` `omeka.emailType`, `dcterms:identifier` = Message-ID (recherché avant création), `dcterms:title` sujet, expéditeur et destinataires (À et Cc) en **liens vers des items `foaf:Person`** (`omeka.senderTerm` = `dcterms:creator`, `omeka.recipientTerm` = `bibo:recipient`, repli `dcterms:audience`) ; une personne par adresse (`omeka.personClass`, clé `foaf:mbox` = URI `mailto:<adresse en minuscules>`, recherchée avant création, mise en cache pour l'exécution ; `foaf:name` ajouté s'il manquait ; vocabulaire FOAF chargé à la demande) ; un message archivé sans ces liens (`omekaPeople` absent de `messages.json`) est repris et relié (`addLinks`, sans doublon), `dcterms:date`, `dcterms:description` texte, `dcterms:relation` vers le message auquel il répond, `curation:data` (boîte, profil, en-têtes, sens, dossier, brouillon) ; pièces jointes en médias (`uploadWithFallback`) |
+| `zotero-attachments` | pièces jointes seules (le mail lui-même n'est pas déposé dans Zotero) ; messages regroupés par collection cible : celle du profil (`profiles[].zoteroCollection`, sinon collection nommée `zotero.collectionName`, créée au besoin), ou celle de la boîte du mailbot (`zotero.botCollection`, sinon `botCollectionName`) ; chaque fichier est une pièce jointe isolée de la collection, marquée `mailbot:<id>` ; un fichier déjà présent (même marqueur, même nom) n'est pas redéposé ; fichiers de plus de `zotero.maxAttachmentMb` ignorés. La clé API Zotero doit avoir le droit d'écriture |
 | `mail-rag-index` | collection privée Albert du profil (`rag.collectionName`) ou de la boîte du mailbot (`rag.botCollectionName`) ; un document `mail-<id>` par message (`messageMarkdown` : en-têtes et texte) et `pj-<id>-<empreinte>` par pièce jointe dont `extractAttachment` tire un texte ; métadonnées `kind`, `message_id`, `box`, `profile`, `date`, `direction`, `from`, `title` ; documents déjà présents retrouvés par leur préfixe ; vectorisation estimée dans le compteur (`rag.embeddingsModel`) |
 | `draft-replies` (`generate.ts` : `draftReply`) | mails **entrants de la boîte du mailbot** envoyés par une adresse de `bot.allowed`, de moins de `reply.maxAgeDays` jours, sans brouillon (`rep-<id>`) et sans message du mailbot postérieur dans le même fil (`threadOf` : références, `In-Reply-To`, sinon sujet normalisé) ; recherche RAG dans la collection du profil du message et celle du mailbot, notices de leurs collections Zotero ; demande : auteur du mail et chercheur du profil, message, fil (`reply.threadMessages`, les deux boîtes), extraits RAG (recherche sur le sujet et le texte ; RAG indisponible : rédaction sans extraits), notices de la collection (`reply.zoteroItems`, hors courriels) ; réponse structurée (`contradictorSchema` : sujet, corps, objections avec numéros d'extraits) ; `signature` ajoutée ; administrateur prévenu par mail (`admin.email`, `notifyAdmin`) |
 | `compose-mail` (`composeMail`) | seulement pour la tâche `envoi` : un mail adressé à **tout le groupe** (`bot.group` ; en « À » si `bot.groupVisible`, sinon en copie cachée, le message étant alors adressé au mailbot lui-même) ; derniers échanges du mailbot (`compose.archiveMessages`) et des historiques de tous les profils (`compose.historyMessages`, variable `{{historique}}`) ; recherche RAG et notices dans les collections de tous les profils et du mailbot, consigne `compose.instruction`, extraits RAG, notices les moins citées dans les mails déjà envoyés (`compose.zoteroItems`) ; envoi direct (`sendDraft`), ou brouillon si `compose.requireApproval` ; un échec d'envoi fait échouer l'étape |
@@ -691,18 +701,20 @@ flowchart TD
 
 | Clé de configuration | Rôle |
 |---|---|
-| `profiles[]` : `id`, `researcher.email`, `name`, `description`, `recipients`, `folders`, `since`, `zoteroCollection` | un profil par chercheur dont l'historique est archivé : identifiant (minuscules et chiffres, unique, non renommé une fois enregistré : il nomme les clés de connexion), chercheur (présentation transmise aux agents), destinataires suivis, dossiers, début de l'historique, collection Zotero (vide : nommée). Tableau remplacé en bloc ; profils complétés au chargement (`normalizeMailbotConfig`), au moins un (`principal` par défaut) |
+| `profiles[]` : `id`, `researcher.email`, `name`, `description`, `orcid`, `recipients`, `folders`, `since`, `until`, `zoteroCollection` | un profil par chercheur dont l'historique est archivé : identifiant (minuscules et chiffres, unique, non renommé une fois enregistré : il nomme les clés de connexion), chercheur (présentation transmise aux agents ; identifiant ORCID normalisé et vérifié — clé de contrôle — à l'enregistrement), destinataires suivis, dossiers, plage de l'historique (`AAAA-MM-JJTHH:MM`, heure locale du serveur, bornes incluses à la minute ; vide = sans limite ; une date seule d'anciens réglages devient 00:00 / 23:59 ; début postérieur à la fin refusé), collection Zotero (vide : nommée). Tableau remplacé en bloc ; profils complétés au chargement (`normalizeMailbotConfig`), au moins un (`principal` par défaut) |
 | `bot.allowed`, `group`, `groupVisible`, `folders`, `appendSent` | boîte du mailbot : adresses auxquelles il peut répondre, groupe des mails planifiés (visible ou en copie cachée) |
 | `mailbox.maxNewMessages`, `stripQuoted` | lecture des deux boîtes |
-| `zotero.enabled`, `collectionName`, `botCollection`, `botCollectionName`, `emailItems`, `maxAttachmentMb` | pièces jointes dans Zotero (`{{chercheur}}` dans le nom d'une collection de profil) |
+| `zotero.enabled`, `collectionName`, `botCollection`, `botCollectionName`, `maxAttachmentMb` | pièces jointes dans Zotero (`{{chercheur}}` dans le nom d'une collection de profil) |
 | `rag.enabled`, `collectionName`, `botCollectionName`, `chunkSize`, `chunkOverlap`, `embeddingsModel`, `limit`, `method` | RAG Albert |
 | `reply.enabled`, `maxAgeDays`, `threadMessages`, `zoteroItems` | brouillons de réponse |
 | `compose.requireApproval`, `instruction`, `archiveMessages`, `historyMessages`, `zoteroItems` | mails planifiés au groupe |
 | `signature` | texte ajouté à chaque mail rédigé par un agent (transparence envers les destinataires) |
 | `admin.email`, `admin.notify` | notification des brouillons en attente |
 | `schedule.syncEnabled`, `sync`, `composeEnabled`, `compose` | planification (cron) |
-| `omeka.emailClass`, `emailType`, `recipientTerm` | messages dans Omeka S |
-| `models.analytics` | modèle des deux agents (modifiable par agent dans l'onglet Workflow) |
+| `omeka.emailClass`, `emailType` | messages dans Omeka S |
+| `omeka.personClass`, `senderTerm`, `recipientTerm` | personnes (`foaf:Person`, clé `foaf:mbox`) et propriétés qui les relient au message (`dcterms:creator`, `bibo:recipient`) |
+| `models.analytics` | modèle des agents (modifiable par agent dans l'onglet Workflow) |
+| `orcid.worksLimit` | nombre de travaux (les plus récents) de la fiche ORCID transmis à `researcherProfileAgent` |
 | `outputDir` | `resultats/mailbot` |
 
 Connexions propres (`.env.mailbot`, page Paramètres ; `POST /api/check` teste chaque boîte en IMAP — dossiers lus et nombre de messages avec les adresses suivies — et l'authentification SMTP sans rien envoyer ; erreurs explicites : mot de passe d'application Gmail, port IMAP saisi pour SMTP ou l'inverse, délai de 15 s) : boîte historique de chaque profil `HISTORY_<PROFIL>_IMAP_HOST`, `_PORT` (993), `_SECURE`, `_USER`, `_PASSWORD` (ex. `HISTORY_PRINCIPAL_IMAP_HOST` ; champs générés sur la page Paramètres d'après les profils enregistrés, sans redémarrage : `historyFields`, `envFields`) ; boîte du mailbot `BOT_IMAP_HOST`, `BOT_IMAP_PORT` (993), `BOT_IMAP_SECURE`, `BOT_IMAP_USER` et `BOT_IMAP_PASSWORD` (par défaut ceux du SMTP), `SMTP_HOST`, `SMTP_PORT` (465), `SMTP_SECURE`, `SMTP_USER` et `SMTP_PASSWORD` (par défaut ceux d'IMAP du mailbot), `MAIL_FROM`, `MAIL_FROM_NAME` ; `MAILBOT_URL` (lien de la notification).
@@ -719,6 +731,7 @@ Routes propres au serveur mailbot (`src/ui/mailbotRoutes.ts`) :
 | `POST /api/mailbot/drafts/save` | `{ id, subject, body }` : modification par l'administrateur |
 | `POST /api/mailbot/drafts/send` | `{ id, subject?, body? }` : validation et envoi (`sendDraft`, connexions du serveur) ; 409 si déjà envoyé, 502 si l'envoi échoue (brouillon en `échec`) |
 | `POST /api/mailbot/drafts/reject` | `{ id, note? }` |
+| `POST /api/mailbot/orcid-profile` | `{ orcid, description? }` : lit la fiche ORCID publique et fait rédiger la présentation du chercheur (la présentation existante est transmise à l'agent) ; renvoie `{ orcid, name, description, works, tokens }`, rien n'est enregistré (400 : identifiant invalide ; 502 : ORCID ou Albert indisponible) |
 | `POST /api/mailbot/drafts/regenerate` | `{ id, hint? }` : nouvelle rédaction par l'agent avec une précision de l'administrateur ; renvoie le brouillon et les tokens consommés |
 | `GET /api/mailbot/schedule` | échéances, prochaines dates, derniers lancements, attente, fuseau horaire |
 | `GET /api/mailbot/runs`, `GET /api/mailbot/results?run=`, `GET /api/mailbot/file?name=&run=` | exécutions (archive locale et items de configuration `workflowId = mailbot`) ; fichiers `rapport_mailbot.md` et `brouillons.json` (archive locale, sinon médias Omeka S) |

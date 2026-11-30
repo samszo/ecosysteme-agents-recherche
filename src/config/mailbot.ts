@@ -17,19 +17,22 @@ export interface MailbotProfile {
     name: string;
     // présentation transmise aux agents (discipline, positions connues, ton des échanges)
     description: string;
+    // identifiant ORCID (0000-0000-0000-0000) : la présentation peut en être résumée par un agent (Réglages › Profils)
+    orcid: string;
   };
   // adresses des chercheurs destinataires (mails du chercheur vers eux et leurs réponses)
   recipients: string[];
   // dossiers parcourus ; vide = boîte de réception + dossier des messages envoyés (attribut \Sent du serveur)
   folders: string[];
-  // date de début de l'historique (AAAA-MM-JJ) ; vide = tout l'historique
+  // plage de l'historique, date et heure locales du serveur (AAAA-MM-JJTHH:MM, bornes incluses) ; vide = sans limite
   since: string;
+  until: string;
   // clé de la collection Zotero des pièces jointes ; vide = collection nommée zotero.collectionName, créée au besoin
   zoteroCollection: string;
 }
 
 export const PROFILE_ID = /^[a-z0-9]{1,20}$/;
-export const emptyProfile = (id: string): MailbotProfile => ({ id, researcher: { email: "", name: "", description: "" }, recipients: [], folders: [], since: "", zoteroCollection: "" });
+export const emptyProfile = (id: string): MailbotProfile => ({ id, researcher: { email: "", name: "", description: "", orcid: "" }, recipients: [], folders: [], since: "", until: "", zoteroCollection: "" });
 
 export const defaultMailbotConfig = {
   workflowId: "mailbot",
@@ -70,8 +73,6 @@ export const defaultMailbotConfig = {
     // collection de la boîte du mailbot : clé, sinon collection de ce nom créée au besoin
     botCollection: "",
     botCollectionName: "Mailbot – échanges du mailbot",
-    // une notice « courriel » par message, pièces jointes en fichiers enfants ; false = pièces jointes seules
-    emailItems: true,
     // taille maximale d'une pièce jointe déposée (Mo)
     maxAttachmentMb: 25,
   },
@@ -142,12 +143,20 @@ export const defaultMailbotConfig = {
   omeka: {
     emailClass: "bibo:Email",
     emailType: "Courriel mailbot",
-    // destinataires (propriété facultative : dcterms:audience si bibo:recipient manque)
+    // personnes : un item par adresse (classe personClass, clé foaf:mbox = mailto:adresse, nom dans foaf:name),
+    // reliées au message par senderTerm (expéditeur) et recipientTerm (destinataires et copies ; dcterms:audience s'il manque)
+    personClass: "foaf:Person",
+    senderTerm: "dcterms:creator",
     recipientTerm: "bibo:recipient",
   },
 
   models: {
     analytics: workflowConfig.models.analytics,
+  },
+
+  // présentation d'un chercheur résumée depuis sa fiche ORCID publique : nombre de travaux (les plus récents) transmis à l'agent
+  orcid: {
+    worksLimit: 40,
   },
 
   // dossier des fichiers produits (dans le répertoire de données)
@@ -166,9 +175,23 @@ export const MESSAGES_FILE = "messages.json";
 // profils complétés (champs ajoutés depuis leur enregistrement) ; au moins un profil
 export function normalizeMailbotConfig(config: MailbotConfig): MailbotConfig {
   const profiles = (Array.isArray(config.profiles) && config.profiles.length ? config.profiles : [emptyProfile("principal")])
-    .map(p => ({ ...emptyProfile(p.id), ...p, researcher: { ...emptyProfile(p.id).researcher, ...(p.researcher ?? {}) } }));
+    .map(p => ({ ...emptyProfile(p.id), ...p, researcher: { ...emptyProfile(p.id).researcher, ...(p.researcher ?? {}) },
+      since: dateTimeBound(p.since, "00:00"), until: dateTimeBound(p.until, "23:59") }));
   return { ...config, profiles };
 }
+
+// borne de plage : date seule (anciens réglages) complétée par l'heure de début ou de fin de journée
+export const dateTimeBound = (value: unknown, time: string) => {
+  const s = String(value ?? "").trim();
+  return /^\d{4}-\d{2}-\d{2}$/.test(s) ? `${s}T${time}` : s;
+};
+export const DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
+
+// plage d'un profil en dates (heure locale du serveur) ; null = sans limite
+export const historyRange = (p: Pick<MailbotProfile, "since" | "until">) => ({
+  since: p.since ? new Date(p.since) : null,
+  until: p.until ? new Date(`${p.until}:59.999`) : null,
+});
 
 // configuration effective : défauts + surcharges de mailbot.config.json
 export const mailbotConfig: MailbotConfig = normalizeMailbotConfig(mergeConfig(defaultMailbotConfig, readConfigOverride(MAILBOT_CONFIG_FILE)));

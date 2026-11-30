@@ -121,6 +121,7 @@
         <div class="field wide"><label>Aperçu</label><div class="timeline" id="preview"></div><div class="legend" id="legend"></div><span class="help" id="preview-help"></span></div>
         <div class="field"><label for="t-warning">Chronomètre orange au-delà de (× durée prévue)</label><input id="t-warning" type="number" step="0.05" min="0.5"></div>
         <div class="field"><label for="t-danger">Chronomètre rouge au-delà de (× durée prévue)</label><input id="t-danger" type="number" step="0.05" min="0.5"></div>
+        <div class="field"><label for="t-replay-max">Durée maximale d'un écran au rejeu (s)</label><input id="t-replay-max" type="number" step="10" min="10"><span class="help">Un écran resté affiché plus longtemps pendant la séance (pause, reprise le lendemain) passe au suivant après cette durée.</span></div>
       </div>
     </section>
 
@@ -383,7 +384,7 @@ function renderPattern() {
 
 const FIELDS = [
   ["#c-title", "title"], ["#c-description", "description"], ["#c-program", "programUrl"], ["#c-candidates", "selection.citationCandidates", true], ["#c-shortlist", "selection.slideShortlist", true], ["#c-screens", "screens", true], ["#c-duration", "durationMinutes", true], ["#c-seed", "seed"],
-  ["#t-warning", "timer.warning", true], ["#t-danger", "timer.danger", true],
+  ["#t-warning", "timer.warning", true], ["#t-danger", "timer.danger", true], ["#t-replay-max", "timer.replayMaxSeconds", true],
   ["#ci-scope", "citations.scope"], ["#ci-min", "citations.minLength", true], ["#ci-max", "citations.maxLength", true],
   ["#s-site", "slides.siteUrl"], ["#s-local", "slides.localDir"], ["#s-repo", "slides.repo"], ["#s-settle", "slides.settleMs", true],
   ["#g-form", "grist.formUrl"], ["#g-responses", "grist.responsesUrl"], ["#g-url", "grist.urlColumn"], ["#g-name", "grist.nameColumn"], ["#g-date", "grist.dateColumn"], ["#g-poll", "grist.pollSeconds", true],

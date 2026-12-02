@@ -147,6 +147,9 @@ Consigne : synthèse et perspectives.`,
       { model: "openai/gpt-oss-120b", activeParamsB: 5.1, inputPricePerM: 0.15, outputPricePerM: 0.6 },
       { model: "mistralai/Ministral-3-8B-Instruct-2512", activeParamsB: 8, inputPricePerM: 0.1, outputPricePerM: 0.1 },
       // modèle de vision de l'analyse des images (index Diigo de chaoticumSeminario)
+      // (Gemma 4 31B depuis le retrait de Mistral Small 3.2 le 1er décembre 2026)
+      { model: "google/gemma-4-31B-it", activeParamsB: 31, inputPricePerM: 0.1, outputPricePerM: 0.3 },
+      // modèle retiré, gardé pour le coût des exécutions passées
       { model: "mistralai/Mistral-Small-3.2-24B-Instruct-2506", activeParamsB: 24, inputPricePerM: 0.1, outputPricePerM: 0.3 },
       // vectorisation des documents du RAG (exploZoteroAnno) : nombre de tokens estimé à partir du texte déposé
       { model: "BAAI/bge-m3", activeParamsB: 0.57, inputPricePerM: 0.01, outputPricePerM: 0 },

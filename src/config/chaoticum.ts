@@ -109,8 +109,9 @@ export const defaultChaoticumConfig = {
     mediaMaxChars: 100000,
     // images des pages (captures Diigo, figures…) : analysées par le modèle de vision, leur description est indexée
     indexImages: true,
-    // modèle de vision de l'analyse des images (plus précis que le modèle rapide pour transcrire le texte visible)
-    visionModel: "mistralai/Mistral-Small-3.2-24B-Instruct-2506",
+    // modèle de vision de l'analyse des images (plus précis que le modèle rapide pour transcrire le texte visible) ;
+    // Gemma 4 31B remplace Mistral Small 3.2 (retiré le 1er décembre 2026) ; l'alias annoncé openweight-medium n'existe pas
+    visionModel: "google/gemma-4-31B-it",
     // pages déposées par exécution d'indexation (0 : toutes ; l'indexation reprend où elle s'est arrêtée)
     perRun: 1000,
   },

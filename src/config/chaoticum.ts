@@ -162,6 +162,24 @@ export const defaultChaoticumConfig = {
     silenceLevel: 0.02,
     // sous-titres affichés sur l'écran projeté
     captions: true,
+    // transcription démarrée automatiquement au début de la séance (sinon : bouton 🎙 ou touche T)
+    auto: true,
+  },
+
+  // enregistrement de la séance pour le rejeu : voix du présentateur et navigation à l'intérieur des diapos
+  recording: {
+    // audio du micro enregistré pendant toute la séance (fichier par séance, rejoué synchronisé avec les écrans)
+    audio: true,
+    // débit de l'audio (bit/s) : 48 000 en Opus suffit pour la voix (environ 11 Mo pour 30 min)
+    audioBitrate: 48000,
+    // envoi au serveur par morceaux (secondes) : une coupure ne fait perdre que le dernier morceau
+    uploadSeconds: 10,
+    // audio accessible depuis le lien public du rejeu
+    publicAudio: true,
+    // navigation à l'intérieur des diapos (vues, éléments révélés, fenêtres) signalée par svg_slides.js et rejouée
+    slideNavigation: true,
+    // vitesse de rejeu au-delà de laquelle l'audio est coupé (au-delà, la parole devient inintelligible)
+    audioMaxSpeed: 2,
   },
 
   // annotation collective pendant la séance (personnes qui suivent la présentation, présentateur) : traits de couleur

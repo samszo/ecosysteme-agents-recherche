@@ -222,6 +222,20 @@
         <div class="field"><label for="tr-chunk">Durée des tranches (s)</label><input id="tr-chunk" type="number" min="5" max="60" step="1"><span class="help">Plus court : texte plus réactif ; plus long : phrases moins coupées.</span></div>
         <div class="field"><label for="tr-silence">Niveau sonore minimal (0 à 1)</label><input id="tr-silence" type="number" min="0" max="0.5" step="0.005"><span class="help">Une tranche plus silencieuse n'est pas envoyée (le modèle inventerait du texte).</span></div>
         <div class="field"><label class="check"><input id="tr-captions" type="checkbox"> Afficher les sous-titres par défaut</label></div>
+        <div class="field"><label class="check"><input id="tr-auto" type="checkbox"> Démarrer la transcription avec la séance</label><span class="help">Sinon, bouton 🎙 ou touche T dans le lecteur.</span></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Enregistrement de la séance (rejeu)</h2>
+      <p class="lead">Pendant la séance, le lecteur enregistre la voix du présentateur et la navigation à l'intérieur des diapos (vues, éléments révélés, pages ouvertes, sons) : le rejeu les reproduit, synchronisées avec les écrans. La navigation demande la version de <code>svg_slides.js</code> du site des diapos qui la signale au lecteur.</p>
+      <div class="grid">
+        <div class="field"><label class="check"><input id="rec-audio" type="checkbox"> Enregistrer la voix du présentateur</label><span class="help">Micro de l'ordinateur du lecteur ; fichier archivé avec la séance (et dans Omeka S).</span></div>
+        <div class="field"><label for="rec-bitrate">Débit de l'audio (bit/s)</label><input id="rec-bitrate" type="number" min="16000" max="256000" step="8000"><span class="help">48 000 : environ 11 Mo pour 30 min, suffisant pour la voix.</span></div>
+        <div class="field"><label for="rec-upload">Envoi au serveur toutes les (s)</label><input id="rec-upload" type="number" min="2" max="60" step="1"><span class="help">Une coupure ne fait perdre que le dernier morceau.</span></div>
+        <div class="field"><label for="rec-maxspeed">Vitesse maximale avec le son (×)</label><input id="rec-maxspeed" type="number" min="1" max="4" step="0.5"><span class="help">Au-delà, le rejeu continue sans le son.</span></div>
+        <div class="field"><label class="check"><input id="rec-public" type="checkbox"> Voix accessible depuis le lien public du rejeu</label></div>
+        <div class="field"><label class="check"><input id="rec-slides" type="checkbox"> Enregistrer la navigation dans les diapos</label></div>
       </div>
     </section>
 
@@ -410,6 +424,7 @@ const FIELDS = [
   ["#s-site", "slides.siteUrl"], ["#s-local", "slides.localDir"], ["#s-repo", "slides.repo"], ["#s-settle", "slides.settleMs", true],
   ["#g-form", "grist.formUrl"], ["#g-responses", "grist.responsesUrl"], ["#g-url", "grist.urlColumn"], ["#g-name", "grist.nameColumn"], ["#g-date", "grist.dateColumn"], ["#g-poll", "grist.pollSeconds", true],
   ["#tr-engine", "transcription.engine"], ["#tr-model", "transcription.model"], ["#tr-language", "transcription.language"], ["#tr-chunk", "transcription.chunkSeconds", true], ["#tr-silence", "transcription.silenceLevel", true],
+  ["#rec-bitrate", "recording.audioBitrate", true], ["#rec-upload", "recording.uploadSeconds", true], ["#rec-maxspeed", "recording.audioMaxSpeed", true],
   ["#dg-api", "diigo.apiUrl"], ["#dg-itemset", "diigo.itemSetId", true], ["#dg-template", "diigo.highlightTemplateId", true], ["#dg-collection", "diigo.collection"], ["#dg-mediamax", "diigo.mediaMaxChars", true], ["#dg-perrun", "diigo.perRun", true],
   ["#r-perrun", "rag.slidesPerRun", true], ["#r-kw", "rag.keywordsWeight", true], ["#r-notes", "rag.notesWeight", true], ["#r-limit", "rag.searchLimit", true],
 ];
@@ -423,6 +438,8 @@ function renderSettings() {
   $("#f-enabled").checked = config.frame?.enabled !== false;
   $("#g-moderation").checked = config.grist.moderation !== false;
   $("#tr-captions").checked = config.transcription?.captions !== false;
+  $("#tr-auto").checked = config.transcription?.auto !== false;
+  for (const [id, key] of [["#rec-audio", "audio"], ["#rec-public", "publicAudio"], ["#rec-slides", "slideNavigation"]]) $(id).checked = config.recording?.[key] !== false;
   for (const src of ["zotero", "diigo"]) $(`#ci-src-${src}`).checked = (config.citations.sources ?? ["zotero"]).includes(src);
   $("#dg-media").checked = config.diigo?.indexMedia !== false;
   $("#dg-images").checked = config.diigo?.indexImages !== false;
@@ -512,6 +529,8 @@ $("#b-idx-zotero").onclick = () => runTask("index-bibliotheque", "Indexer la bib
 $("#b-idx-slides").onclick = () => runTask("index-diapos", `Indexer jusqu'à ${config.rag.slidesPerRun} diapo(s)`);
 $("#g-moderation").onchange = e => { config.grist.moderation = e.target.checked; };
 $("#tr-captions").onchange = e => { config.transcription.captions = e.target.checked; };
+$("#tr-auto").onchange = e => { config.transcription.auto = e.target.checked; };
+for (const [id, key] of [["#rec-audio", "audio"], ["#rec-public", "publicAudio"], ["#rec-slides", "slideNavigation"]]) $(id).onchange = e => { (config.recording ??= {})[key] = e.target.checked; };
 for (const src of ["zotero", "diigo"]) $(`#ci-src-${src}`).onchange = () => { config.citations.sources = ["zotero", "diigo"].filter(x => $(`#ci-src-${x}`).checked); };
 $("#dg-media").onchange = e => { config.diigo.indexMedia = e.target.checked; };
 $("#dg-images").onchange = e => { config.diigo.indexImages = e.target.checked; };

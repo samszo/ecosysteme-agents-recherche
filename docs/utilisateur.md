@@ -495,6 +495,8 @@ Dans **Partitions et séances**, **Supprimer** propose de retirer la partition d
 
 ### Rejouer une séance
 
+**Enregistrement de la séance pour le rejeu.** Dès le début de la séance, le lecteur enregistre la **voix du présentateur** (pastille rouge « ● REC » dans l'en-tête ; le navigateur demande l'accès au micro), démarre la **transcription** et note la **navigation à l'intérieur des diapos** : vues successives (flèches), éléments révélés au clic, pages web ouvertes et fermées, sons. L'audio est envoyé au serveur toutes les 10 secondes (une coupure ne fait perdre que les dernières secondes) et archivé avec la séance, dans Omeka S aussi ; environ 11 Mo pour 30 minutes. Au **rejeu**, la voix est synchronisée avec les écrans (vitesse ×1 par défaut ; au-delà de ×2, le rejeu continue sans le son) et chaque diapo refait les mêmes gestes au même moment. Ces réglages sont dans la section « Enregistrement de la séance » de la configuration.
+
 **Séances** (dans la liste des partitions) affiche les séances jouées, leur rapport et la partition ; **Rejouer** ouvre le lecteur en mode rejeu : les écrans défilent selon les temps enregistrés, à la vitesse choisie (×1 à ×30), et les contributions apparaissent au moment où elles ont été reçues et affichées. Un écran resté affiché très longtemps pendant la séance (pause, séance reprise plus tard) est rejoué au plus 10 minutes (réglage « Durée maximale d'un écran au rejeu » de la configuration). Lecture et pause : bouton ⏯ ou barre d'espace.
 
 ![Partitions et séances : Jouer, Séances (rejeu) et Supprimer](img/chaoticum-partitions.png)

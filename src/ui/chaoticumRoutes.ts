@@ -51,6 +51,24 @@ const AUDIO_EXT: Record<string, string> = { "audio/webm": "webm", "audio/ogg": "
 // phrases inventées par les modèles de type Whisper sur du silence ou du bruit (génériques de sous-titrage, remerciements)
 const HALLUCINATIONS = [/amara\.org/i, /sous-titr(age|es) (réalisés|par|ST)/i, /merci d'avoir regardé/i, /abonnez-vous/i, /^[\s\p{P}]*(merci[\s\p{P}]*)?$/iu];
 
+// voix de la séance : partie <n> d'une séance (clé = début de la séance), morceaux mis bout à bout dans l'ordre
+const AUDIO_KEY = /^[\w-]{1,80}$/;
+const audioName = (part: number, ext: string) => `part${String(part).padStart(2, "0")}.${ext}`;
+// prochain morceau attendu par fichier (un morceau perdu ou en double rendrait la suite illisible)
+const nextChunk = new Map<string, number>();
+
+// envoi d'un fichier audio avec prise en charge des requêtes partielles (Range : le navigateur s'en sert pour se déplacer)
+function sendAudio(req: http.IncomingMessage, res: http.ServerResponse, data: Buffer, type: string) {
+  const range = /^bytes=(\d*)-(\d*)$/.exec(String(req.headers.range ?? ""));
+  const headers = { "Content-Type": type, "Accept-Ranges": "bytes", "Cache-Control": "private, max-age=3600" };
+  if (!range || (!range[1] && !range[2])) { res.writeHead(200, { ...headers, "Content-Length": data.length }); return res.end(data); }
+  let start = range[1] ? Number(range[1]) : Math.max(0, data.length - Number(range[2]));
+  let end = range[1] && range[2] ? Math.min(Number(range[2]), data.length - 1) : data.length - 1;
+  if (start >= data.length || start > end) { res.writeHead(416, { "Content-Range": `bytes */${data.length}` }); return res.end(); }
+  res.writeHead(206, { ...headers, "Content-Range": `bytes ${start}-${end}/${data.length}`, "Content-Length": end - start + 1 });
+  res.end(data.subarray(start, end + 1));
+}
+
 const headerText = (h: string | string[] | undefined) => { try { return decodeURIComponent(String(h ?? "")); } catch { return ""; } };
 
 // texte de la transcription d'une séance (média dans Omeka S) : horodatage, écran, texte
@@ -379,11 +397,27 @@ export function chaoticumRoutes(ctx: Ctx): Record<string, Handler> {
   // ==========================================
 
   const partsDir = (runId: string) => path.join(partDir(runId), "participations");
+  const audioDir = (runId: string, key: string) => path.join(partDir(runId), "audio", key);
+
+  // partie audio d'une séance : archive locale, sinon média Omeka S (identifiant <run>/audio_<clé>_partNN.<ext>)
+  async function readAudio(runId: string, key: string, part: number): Promise<{ data: Buffer; type: string }> {
+    const dir = audioDir(runId, key);
+    const prefix = audioName(part, "");
+    const local = fs.existsSync(dir) ? fs.readdirSync(dir).find(f => f.startsWith(prefix)) : undefined;
+    const typeOf = (f: string) => Object.entries(AUDIO_EXT).find(([, e]) => f.endsWith(`.${e}`))?.[0] ?? "audio/webm";
+    if (local) return { data: fs.readFileSync(path.join(dir, local)), type: typeOf(local) };
+    const omk = await ctx.serverOmk();
+    const media = (await omk.request(omk.url("media", `property[0][property]=dcterms:identifier&property[0][type]=in&property[0][text]=${encodeURIComponent(`${runId}/audio_${key}_${prefix}`)}`)))[0];
+    if (!media?.["o:original_url"]) throw new Error("Audio introuvable");
+    const r = await fetch(containerUrl(media["o:original_url"]));
+    if (!r.ok) throw new Error(`Omeka S ${r.status} sur l'audio`);
+    return { data: Buffer.from(await r.arrayBuffer()), type: String(media["o:media_type"] ?? typeOf(String(media["o:source"] ?? ""))) };
+  }
 
   function summary(p: any) {
     const contributions = p.contributions?.length ?? 0;
     const late = (p.events ?? []).filter((e: any) => e.status === "danger").length;
-    return `Séance du ${new Date(p.startedAt).toLocaleString("fr-FR")} (${p.mode === "replay" ? "rejeu" : "en direct"}) : ${(p.events ?? []).length} passage(s) d'écran, ${Math.round((p.elapsedSeconds ?? 0) / 60)} min, ${contributions} contribution(s), ${late} écran(s) très dépassé(s)${p.transcript?.length ? `, transcription de ${p.transcript.length} passage(s)` : ""}${p.annotations?.length ? `, ${p.annotations.length} annotation(s) du public` : ""}.`;
+    return `Séance du ${new Date(p.startedAt).toLocaleString("fr-FR")} (${p.mode === "replay" ? "rejeu" : "en direct"}) : ${(p.events ?? []).length} passage(s) d'écran, ${Math.round((p.elapsedSeconds ?? 0) / 60)} min, ${contributions} contribution(s), ${late} écran(s) très dépassé(s)${p.transcript?.length ? `, transcription de ${p.transcript.length} passage(s)` : ""}${p.annotations?.length ? `, ${p.annotations.length} annotation(s) du public` : ""}${p.audio?.parts?.length ? `, ${Math.round(p.audio.parts.reduce((n: number, x: any) => n + (x.duration || 0), 0) / 60)} min d'audio` : ""}${p.slideNav?.length ? `, ${p.slideNav.length} action(s) dans les diapos` : ""}.`;
   }
 
   async function saveParticipation(p: any) {
@@ -417,6 +451,16 @@ export function chaoticumRoutes(ctx: Ctx): Record<string, Handler> {
       itemId = item["o:id"];
       await uploadWithFallback(omk, itemId!, { buffer: Buffer.from(JSON.stringify(record, null, 2), "utf-8"), fileName: `participation_${id}.json`, type: "application/json" },
         { "dcterms:title": `Participation ${id}`, "dcterms:identifier": `${p.runId}/participation_${id}.json`, "dcterms:format": "application/json" });
+      // voix de la séance : une partie par reprise ; un refus (taille, format) n'empêche pas l'enregistrement
+      for (const a of p.audio?.parts ?? []) {
+        try {
+          const ext = AUDIO_EXT[a.mime] ?? "webm";
+          const file = path.join(audioDir(p.runId, p.audio.key), audioName(a.part, ext));
+          if (!fs.existsSync(file)) continue;
+          await omk.uploadMedia(itemId!, { buffer: fs.readFileSync(file), fileName: `audio_${p.audio.key}_${audioName(a.part, ext)}`, type: a.mime },
+            { "dcterms:title": `Voix de la séance ${id} (partie ${a.part + 1})`, "dcterms:identifier": `${p.runId}/audio_${p.audio.key}_${audioName(a.part, ext)}`, "dcterms:date": a.at, "dcterms:format": a.mime });
+        } catch (e) { console.warn("⚠️ [OMEKA] audio de la séance non déposé :", (e as Error).message); }
+      }
       if (p.transcript?.length) await uploadWithFallback(omk, itemId!, { buffer: Buffer.from(transcriptMarkdown(p), "utf-8"), fileName: `transcription_${id}.md`, type: "text/markdown" },
         { "dcterms:title": `Transcription ${id}`, "dcterms:identifier": `${p.runId}/transcription_${id}.md`, "dcterms:format": "text/markdown" });
       record.omekaItemId = itemId;
@@ -479,7 +523,9 @@ export function chaoticumRoutes(ctx: Ctx): Record<string, Handler> {
   // données publiques d'un rejeu : sans liens d'administration, clés ni adresses du formulaire
   function publicReplay(partition: any, participation: any) {
     const { grist, configItemId, edits, ...part } = partition;
-    const { omekaItemId, configItemId: _c, shareToken, ...seance } = participation;
+    const { omekaItemId, configItemId: _c, shareToken, audio, ...seance } = participation;
+    // voix de la séance dans le rejeu public seulement si la configuration l'autorise
+    if (audio && ctx.config().recording?.publicAudio !== false) seance.audio = audio;
     // rejeu public : annotations anonymisées (ni nom ni identifiant de compte)
     const ids = new Map<string, string>();
     const anon = (a: any) => ({ ...a, author: a.author?.id === "presentateur" ? a.author : { id: ids.get(a.author?.id) ?? (ids.set(a.author?.id, `p${ids.size + 1}`), ids.get(a.author?.id)), name: "" } });
@@ -799,6 +845,16 @@ export function chaoticumRoutes(ctx: Ctx): Record<string, Handler> {
       try { const { partition, participation } = await findByToken(token); ctx.sendJson(res, 200, publicReplay(partition, participation)); }
       catch { ctx.sendJson(res, 404, { error: "Lien de rejeu inconnu" }); }
     },
+    "GET /public/api/rejeu/audio": async (req, res, url) => {
+      const token = url.searchParams.get("t"), part = Number(url.searchParams.get("part"));
+      if (!validToken(token) || !Number.isInteger(part) || part < 0 || part > 99 || ctx.config().recording?.publicAudio === false) return ctx.sendJson(res, 404, { error: "Audio inconnu" });
+      try {
+        const { participation } = await findByToken(token);
+        if (!participation.audio?.key || !AUDIO_KEY.test(participation.audio.key)) throw new Error("Séance sans audio");
+        const a = await readAudio(participation.runId, participation.audio.key, part);
+        sendAudio(req, res, a.data, a.type);
+      } catch { ctx.sendJson(res, 404, { error: "Audio inconnu" }); }
+    },
     "GET /public/api/rejeu/file": async (_req, res, url) => {
       const token = url.searchParams.get("t"), name = url.searchParams.get("name") ?? "";
       if (!validToken(token) || !/^diapo_[\w-]{1,40}\.png$/.test(name)) return ctx.sendJson(res, 404, { error: "Fichier inconnu" });
@@ -833,10 +889,42 @@ export function chaoticumRoutes(ctx: Ctx): Record<string, Handler> {
     // une URL proposée par le public peut-elle s'afficher dans un iframe ?
     "GET /api/chaoticum/frameable": async (_req, res, url) => ctx.sendJson(res, 200, await frameable(url.searchParams.get("url") ?? "")),
 
-    // réglages de la transcription pour le lecteur
+    // réglages de la transcription et de l'enregistrement pour le lecteur
     "GET /api/chaoticum/transcription": (_req, res) => {
-      const { engine, language, chunkSeconds, silenceLevel, captions } = ctx.config().transcription;
-      ctx.sendJson(res, 200, { engine, language, chunkSeconds, silenceLevel, captions });
+      const { engine, language, chunkSeconds, silenceLevel, captions, auto } = ctx.config().transcription;
+      ctx.sendJson(res, 200, { engine, language, chunkSeconds, silenceLevel, captions, auto, recording: ctx.config().recording });
+    },
+
+    // voix de la séance : morceau <seq> de la partie <part> (corps : l'audio), mis bout à bout dans l'ordre
+    "POST /api/chaoticum/audio": async (req, res, url) => {
+      const runId = url.searchParams.get("run"), key = url.searchParams.get("session") ?? "";
+      const part = Number(url.searchParams.get("part")), seq = Number(url.searchParams.get("seq"));
+      const type = String(req.headers["content-type"] ?? "").split(";")[0]!.trim();
+      if (!validId(runId) || !AUDIO_KEY.test(key) || !Number.isInteger(part) || part < 0 || part > 99 || !Number.isInteger(seq) || seq < 0)
+        return ctx.sendJson(res, 400, { error: "Audio invalide" });
+      if (!AUDIO_EXT[type]) return ctx.sendJson(res, 415, { error: `Format audio non pris en charge (${type || "inconnu"})` });
+      if (!fs.existsSync(partDir(runId))) return ctx.sendJson(res, 404, { error: "Partition inconnue" });
+      const chunks: Buffer[] = [];
+      let size = 0;
+      for await (const chunk of req) {
+        size += chunk.length;
+        if (size > 20_000_000) return ctx.sendJson(res, 413, { error: "Morceau d'audio trop volumineux (20 Mo maximum)" });
+        chunks.push(chunk);
+      }
+      const file = path.join(audioDir(runId, key), audioName(part, AUDIO_EXT[type]!));
+      // après un redémarrage du serveur, le compteur est perdu : on accepte la suite du fichier existant
+      const expected = nextChunk.get(file) ?? (fs.existsSync(file) ? seq : 0);
+      if (seq !== expected) return ctx.sendJson(res, 409, { error: `Morceau ${seq} reçu, ${expected} attendu` });
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      if (seq === 0) fs.writeFileSync(file, Buffer.concat(chunks)); else fs.appendFileSync(file, Buffer.concat(chunks));
+      nextChunk.set(file, seq + 1);
+      ctx.sendJson(res, 200, { ok: true, bytes: fs.statSync(file).size });
+    },
+    "GET /api/chaoticum/audio": async (req, res, url) => {
+      const runId = url.searchParams.get("run"), key = url.searchParams.get("session") ?? "", part = Number(url.searchParams.get("part"));
+      if (!validId(runId) || !AUDIO_KEY.test(key) || !Number.isInteger(part) || part < 0 || part > 99) return ctx.sendJson(res, 400, { error: "Audio invalide" });
+      try { const a = await readAudio(runId, key, part); sendAudio(req, res, a.data, a.type); }
+      catch (e) { ctx.sendJson(res, 404, { error: (e as Error).message }); }
     },
 
     // transcription d'une tranche d'audio du présentateur par Albert (corps : l'audio ; en-tête X-Transcription-Prompt :

@@ -161,6 +161,7 @@
   .share-box .qr-mini { background: #fff; border-radius: 8px; padding: 6px; width: 120px; }
   .share-box a { color: var(--accent); word-break: break-all; }
   .hidden { display: none !important; }
+  .badge.rec { color: #fff; background: var(--err); border-color: var(--err); }
   /* le contenu des écrans est toujours mis en page à 1920 px de large (cadre) : seul l'en-tête s'adapte */
   @media (max-width: 800px) { header h1 { max-width: 60vw; } }
 </style>
@@ -172,6 +173,7 @@
   <span id="type" class="type"></span>
   <span id="pos" class="badge"></span>
   <span id="mode" class="badge"></span>
+  <span id="rec" class="badge rec hidden" title="Voix du présentateur enregistrée avec la séance (rejouée avec elle)">● REC</span>
   <div class="spacer"></div>
   <div id="chrono" class="chrono idle" title="Temps passé sur l'écran / durée prévue">0:00 <small>/ 0:00</small></div>
   <span id="total" class="total"></span>
@@ -270,6 +272,12 @@ let P = null;                 // partition
 let current = 0, previous = null;
 // séance en direct
 let started = false, startedAt = null, enteredAt = Date.now(), events = [], saved = false;
+// navigation à l'intérieur des diapos (svg_slides.js) : { at, screen, type: slide|click|close|soundClose, slide?, n? }
+let slideNav = [];
+// voix du présentateur : { key, parts: [{ part, at, mime, bytes, duration }] } (une partie par reprise de la séance)
+let audioInfo = null;
+// réglages de l'enregistrement (configuration de l'application)
+let recCfg = { audio: false, slideNavigation: true, audioBitrate: 48000, uploadSeconds: 10, audioMaxSpeed: 2 };
 const contributions = new Map(); // id → { id, name, url, date, receivedAt, screenIndex, shownAt, shownScreen }
 let baseline = null, allRows = [], shownByScreen = new Map(), pollTimer = null;
 // modifications et suppressions de contributions par l'animateur : id → { url?, deleted?, at, applied }
@@ -295,11 +303,14 @@ function tick() {
     if (playing) rElapsed += ((now - lastTick) / 1000) * Number($("#b-speed").value);
     lastTick = now;
     const ev = R?.events?.[rIdx];
+    // actions dans la diapo dues avant la fin du passage : envoyées avant de passer au suivant
+    applySlideNav();
     if (playing && ev && rElapsed >= replaySeconds(ev)) { if (rIdx < R.events.length - 1) replayGo(rIdx + 1); else { playing = false; toast("Fin du rejeu"); } }
     elapsed = rElapsed;
     total = (R?.events ?? []).slice(0, rIdx).reduce((n, e) => n + replaySeconds(e), 0) + rElapsed;
     if (s.type === "contribution") renderReplayContribution();
     if (ev) replayCaptions(new Date(ev.enteredAt).getTime() + rElapsed * 1000);
+    syncAudio();
   } else if (FOLLOW) {
     // temps de l'écran affiché par le présentateur (s'il est suivi) et de la séance en direct
     elapsed = liveState.live && current === liveState.current && liveState.enteredAt ? (Date.now() - new Date(liveState.enteredAt).getTime()) / 1000 : 0;
@@ -648,9 +659,10 @@ async function poll() {
 // Séance en direct : début, brouillon, enregistrement
 // ==========================================
 function participation() {
-  return { runId, configItemId: P.configItemId ?? null, title: P.title, mode: "live", startedAt, endedAt: new Date().toISOString(), elapsedSeconds: Math.round((Date.now() - new Date(startedAt).getTime()) / 1000), plannedSeconds: P.durationSeconds, events, contributions: [...contributions.values()], overrides: [...overrides].map(([id, o]) => ({ id, ...o })), transcript };
+  return { runId, configItemId: P.configItemId ?? null, title: P.title, mode: "live", startedAt, endedAt: new Date().toISOString(), elapsedSeconds: Math.round((Date.now() - new Date(startedAt).getTime()) / 1000), plannedSeconds: P.durationSeconds, events, contributions: [...contributions.values()], overrides: [...overrides].map(([id, o]) => ({ id, ...o })), transcript,
+    ...(slideNav.length ? { slideNav } : {}), ...(audioInfo?.parts.some(x => x.bytes) ? { audio: { ...audioInfo, parts: audioInfo.parts.filter(x => x.bytes) } } : {}) };
 }
-function saveDraft() { if (started && !REPLAY && !saved) store.set({ startedAt, events, current, enteredAt, contributions: [...contributions.values()], baseline: baseline ? [...baseline] : null, overrides: [...overrides], transcript }); }
+function saveDraft() { if (started && !REPLAY && !saved) store.set({ startedAt, events, current, enteredAt, contributions: [...contributions.values()], baseline: baseline ? [...baseline] : null, overrides: [...overrides], transcript, slideNav, audioInfo }); }
 function start(draft) {
   started = true;
   if (draft) {
@@ -659,12 +671,18 @@ function start(draft) {
     baseline = draft.baseline ? new Set(draft.baseline) : null;
     for (const [id, o] of draft.overrides ?? []) overrides.set(id, o);
     transcript = draft.transcript ?? [];
+    slideNav = draft.slideNav ?? []; audioInfo = draft.audioInfo ?? null;
+    // partie audio interrompue (page fermée) : durée d'après le dernier morceau reçu par le serveur
+    for (const x of audioInfo?.parts ?? []) if (!x.duration && x.lastAt) x.duration = Math.round((new Date(x.lastAt).getTime() - new Date(x.at).getTime()) / 100) / 10;
   } else {
-    startedAt = new Date().toISOString(); enteredAt = Date.now(); events = []; baseline = null; transcript = [];
+    startedAt = new Date().toISOString(); enteredAt = Date.now(); events = []; baseline = null; transcript = []; slideNav = []; audioInfo = null;
   }
   $("#overlay").classList.add("hidden");
   $("#mode").textContent = "en direct";
   saveDraft(); pushLive(); render(); poll();
+  // voix et transcription démarrées avec la séance (le navigateur demande l'accès au micro)
+  startRecording();
+  if (sttCfg.auto && !stt) startTranscription();
 }
 $("#b-end").onclick = async () => {
   if (REPLAY) return;
@@ -672,6 +690,8 @@ $("#b-end").onclick = async () => {
   if (!confirm("Terminer la séance et l'enregistrer dans Omeka S ?")) return;
   // dernière tranche d'audio transcrite avant l'enregistrement
   if (stt) { toast("Fin de la transcription…"); await stopTranscription(); }
+  // derniers morceaux de l'audio envoyés avant l'enregistrement
+  if (recorder) { toast("Fin de l'enregistrement audio…"); await stopRecording(); }
   closeEvent();
   const p = participation();
   enteredAt = Date.now();
@@ -681,7 +701,7 @@ $("#b-end").onclick = async () => {
     saved = true; store.clear();
     if (drawMode) toggleDraw();
     overlay(el("h2", { textContent: "Séance enregistrée" }),
-      el("p", {}, `${p.events.length} passage(s) d'écran, ${p.contributions.length} contribution(s), ${mmss(p.elapsedSeconds)}${p.transcript.length ? `, ${p.transcript.length} passage(s) transcrit(s)` : ""}.`),
+      el("p", {}, `${p.events.length} passage(s) d'écran, ${p.contributions.length} contribution(s), ${mmss(p.elapsedSeconds)}${p.transcript.length ? `, ${p.transcript.length} passage(s) transcrit(s)` : ""}${p.audio ? `, ${mmss(p.audio.parts.reduce((n, x) => n + (x.duration || 0), 0))} d'audio` : ""}${p.slideNav?.length ? `, ${p.slideNav.length} action(s) dans les diapos` : ""}.`),
       r.itemId ? el("p", {}, "Omeka S : ", el("a", { href: r.adminUrl, target: "_blank", textContent: `item ${r.itemId}`, style: "color:var(--accent)" })) : el("p", { className: "muted", textContent: `Archive locale seulement${r.error ? ` (Omeka S : ${r.error})` : ""}.` }),
       shareBlock(r),
       el("button", { className: "primary", textContent: "Rejouer cette séance", onclick: () => { location.href = `/jouer?run=${encodeURIComponent(runId)}&replay=${encodeURIComponent(r.id)}`; } }),
@@ -728,6 +748,80 @@ function shareBlock(r) {
     el("button", { textContent: "Copier le lien", onclick: () => navigator.clipboard.writeText(url).then(() => toast("Lien copié")) }));
 }
 function overlay(...children) { $("#overlay-box").replaceChildren(...children); $("#overlay").classList.remove("hidden"); }
+
+// ==========================================
+// Enregistrement de la séance pour le rejeu : voix du présentateur, navigation dans les diapos
+// ==========================================
+// audio : un enregistreur par partie (reprise de la séance = nouvelle partie), envoyé au serveur par morceaux
+// dans l'ordre (le serveur les met bout à bout) ; une coupure ne fait perdre que le dernier morceau
+let recorder = null;
+async function startRecording() {
+  if (!recCfg.audio || recorder || REPLAY || FOLLOW || saved) return;
+  if (!window.MediaRecorder) return toast("Enregistrement audio indisponible dans ce navigateur");
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    const mime = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg;codecs=opus"].find(t => MediaRecorder.isTypeSupported(t)) ?? "";
+    audioInfo ??= { key: String(startedAt).replace(/[:.]/g, "-"), parts: [] };
+    const part = { part: audioInfo.parts.length, at: new Date().toISOString(), mime: (mime || "audio/webm").split(";")[0], bytes: 0, duration: 0 };
+    audioInfo.parts.push(part);
+    saveDraft();
+    const r = new MediaRecorder(stream, { ...(mime ? { mimeType: mime } : {}), audioBitsPerSecond: recCfg.audioBitrate });
+    let seq = 0, queue = Promise.resolve(), warned = false, finish;
+    const done = new Promise(res => (finish = res));
+    r.ondataavailable = e => {
+      if (!e.data.size) return;
+      const n = seq++, blob = e.data;
+      queue = queue.then(() => uploadAudio(part, n, blob)).catch(err => { if (!warned) { warned = true; toast("Audio : " + err.message); } });
+    };
+    r.onstop = () => { stream.getTracks().forEach(t => t.stop()); queue.then(finish); };
+    r.start(Math.max(2, recCfg.uploadSeconds) * 1000);
+    recorder = {
+      async stop() {
+        if (r.state !== "inactive") r.stop(); else finish();
+        await done;
+        part.duration = Math.round((Date.now() - new Date(part.at).getTime()) / 100) / 10;
+        saveDraft();
+      },
+    };
+    $("#rec").classList.remove("hidden");
+  } catch (e) { toast("Enregistrement audio impossible : " + e.message); }
+}
+async function stopRecording() {
+  const r = recorder;
+  recorder = null;
+  $("#rec").classList.add("hidden");
+  if (r) await r.stop();
+}
+// un morceau : jusqu'à trois essais (un morceau manquant rendrait la suite du fichier illisible)
+async function uploadAudio(part, seq, blob) {
+  const url = `/api/chaoticum/audio?run=${encodeURIComponent(runId)}&session=${encodeURIComponent(audioInfo.key)}&part=${part.part}&seq=${seq}`;
+  for (let i = 0; ; i++) {
+    try {
+      const res = await fetch(url, { method: "POST", body: blob, headers: { "Content-Type": part.mime } });
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `HTTP ${res.status}`);
+      part.bytes += blob.size; part.lastAt = new Date().toISOString();
+      saveDraft();
+      return;
+    } catch (e) {
+      if (i >= 2) throw e;
+      await new Promise(r => setTimeout(r, 1000 * (i + 1)));
+    }
+  }
+}
+
+// navigation dans les diapos : messages de svg_slides.js (iframe de l'écran affiché seulement)
+window.addEventListener("message", e => {
+  const m = e.data;
+  if (!m || m.chaoticum !== "svg-slides") return;
+  const frame = $("#stage iframe.slide");
+  if (!frame || e.source !== frame.contentWindow) return;
+  if (REPLAY) { if (m.type === "ready") replaySlideReady(); return; }
+  if (!started || saved || FOLLOW || !recCfg.slideNavigation || m.type === "ready") return;
+  const action = m.type === "slide" ? { slide: Number(m.slide) } : m.type === "click" ? { n: Number(m.n) } : {};
+  if (!["slide", "click", "close", "soundClose"].includes(m.type)) return;
+  slideNav.push({ at: new Date().toISOString(), screen: current, type: m.type, ...action });
+  saveDraft();
+});
 
 // ==========================================
 // Transcription de la parole du présentateur
@@ -1378,10 +1472,54 @@ function replayGo(k) {
   previous = current;
   current = R.events[rIdx].index;
   rElapsed = 0; lastTick = Date.now();
+  // actions dans la diapo pendant ce passage, appliquées quand la diapo (rechargée par render) est prête
+  const ev = R.events[rIdx], from = new Date(ev.enteredAt).getTime(), to = ev.leftAt ? new Date(ev.leftAt).getTime() : Infinity;
+  slideQueue = (R.slideNav ?? []).filter(x => { const t = new Date(x.at).getTime(); return x.screen === ev.index && t >= from && t < to; });
+  slideApplied = 0; slideReady = false;
   $("#pos").textContent = `écran ${current + 1} / ${P.screens.length}`;
   $("#mode").textContent = `rejeu · passage ${rIdx + 1} / ${R.events.length}`;
   render();
 }
+// instant rejoué (horloge de la séance enregistrée)
+const replayNow = () => { const ev = R?.events?.[rIdx]; return ev ? new Date(ev.enteredAt).getTime() + rElapsed * 1000 : 0; };
+
+// navigation dans la diapo : commandes envoyées à svg_slides.js au moment où elles ont eu lieu
+let slideQueue = [], slideApplied = 0, slideReady = false;
+function slideCommand(msg) { $("#stage iframe.slide")?.contentWindow?.postMessage({ chaoticum: "svg-slides-command", ...msg }, "*"); }
+function replaySlideReady() {
+  slideReady = true;
+  // sons de la diapo coupés quand la voix de la séance est rejouée (ils sont dans l'enregistrement)
+  if (R?.audio?.parts?.length) slideCommand({ command: "mute", muted: true });
+  applySlideNav();
+}
+function applySlideNav() {
+  if (!slideReady) return;
+  const t = replayNow();
+  while (slideApplied < slideQueue.length && new Date(slideQueue[slideApplied].at).getTime() <= t) {
+    const a = slideQueue[slideApplied++];
+    slideCommand(a.type === "slide" ? { command: "slide", slide: a.slide } : a.type === "click" ? { command: "click", n: a.n } : { command: a.type });
+  }
+}
+
+// voix de la séance : partie audio qui couvre l'instant rejoué, recalée si l'écart dépasse 1,5 s
+const replayAudio = new Audio();
+replayAudio.preload = "auto";
+let audioPart = null;
+const audioUrl = part => PUBLIC ? `/public/api/rejeu/audio?t=${encodeURIComponent(token)}&part=${part}`
+  : `/api/chaoticum/audio?run=${encodeURIComponent(runId)}&session=${encodeURIComponent(R.audio.key)}&part=${part}`;
+function syncAudio() {
+  const parts = R?.audio?.parts;
+  if (!parts?.length) return;
+  const speed = Number($("#b-speed").value), t = replayNow();
+  const p = parts.find(x => { const a = new Date(x.at).getTime(); return t >= a && t < a + (x.duration || 1e9) * 1000; });
+  if (!playing || !p || speed > (Number(recCfg.audioMaxSpeed) || 2)) { if (!replayAudio.paused) replayAudio.pause(); return; }
+  const pos = (t - new Date(p.at).getTime()) / 1000;
+  if (audioPart !== p.part) { audioPart = p.part; replayAudio.src = audioUrl(p.part); replayAudio.currentTime = pos; }
+  else if (Math.abs(replayAudio.currentTime - pos) > 1.5 && !replayAudio.seeking) replayAudio.currentTime = pos;
+  replayAudio.playbackRate = speed;
+  if (replayAudio.paused) replayAudio.play().catch(() => {});
+}
+
 // durée rejouée d'un passage : plafonnée (pause ou séance reprise le lendemain = des heures sur un écran)
 function replaySeconds(ev) {
   const max = Number(P.timer?.replayMaxSeconds) || 600;
@@ -1465,7 +1603,12 @@ async function load() {
   if (REPLAY) {
     $("#b-draw").classList.add("hidden");
     $("#b-follow").classList.add("hidden");
-    if (!PUBLIC) R = await api(`/api/chaoticum/participation?run=${encodeURIComponent(runId)}&id=${encodeURIComponent(replayId)}`);
+    if (!PUBLIC) {
+      R = await api(`/api/chaoticum/participation?run=${encodeURIComponent(runId)}&id=${encodeURIComponent(replayId)}`);
+      recCfg = { ...recCfg, ...((await api("/api/chaoticum/transcription").catch(() => ({}))).recording ?? {}) };
+    }
+    // voix enregistrée : rejeu à vitesse réelle par défaut (au-delà de audioMaxSpeed, l'audio est coupé)
+    if (R.audio?.parts?.length) $("#b-speed").value = "1";
     $("#b-mic").classList.add("hidden");
     if (!R.transcript?.length) { $("#b-cc").classList.add("hidden"); $("#b-transcript").classList.add("hidden"); }
     if (!R.annotations?.length) { $("#b-ink").classList.add("hidden"); $("#b-anns").classList.add("hidden"); }
@@ -1479,10 +1622,13 @@ async function load() {
     overlay(el("h2", { textContent: "Rejeu de la séance" }),
       el("p", {}, `${new Date(R.startedAt).toLocaleString("fr-FR")} · ${R.events.length} passage(s) d'écran · ${(R.contributions ?? []).length} contribution(s) · ${mmss(R.elapsedSeconds ?? 0)}`),
       el("p", { className: "muted", textContent: "Les écrans défilent selon les temps enregistrés (vitesse réglable) ; les contributions apparaissent au moment où elles ont été reçues et affichées." }),
+      R.audio?.parts?.length || R.slideNav?.length ? el("p", { className: "muted", textContent: [R.audio?.parts?.length ? `La voix du présentateur est rejouée (jusqu'à ×${recCfg.audioMaxSpeed ?? 2}).` : "", R.slideNav?.length ? `La navigation dans les diapos (${R.slideNav.length} action(s)) est reproduite.` : ""].filter(Boolean).join(" ") }) : null,
       el("button", { className: "primary", textContent: "Lancer le rejeu", onclick: () => { $("#overlay").classList.add("hidden"); togglePlay(); } }));
     return;
   }
-  sttCfg = { ...sttCfg, ...(await api("/api/chaoticum/transcription").catch(() => ({}))) };
+  const { recording, ...trCfg } = await api("/api/chaoticum/transcription").catch(() => ({}));
+  sttCfg = { ...sttCfg, ...trCfg };
+  recCfg = { ...recCfg, ...(recording ?? {}) };
   ({ grid = [], publicBase = "" } = await api("/api/chaoticum/live/info").catch(() => ({})));
   // coin « Participer » : lien vers l'adresse publique de la séance, sous le QR code du formulaire
   const follow = followUrl();

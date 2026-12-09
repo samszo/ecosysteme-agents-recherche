@@ -228,7 +228,7 @@
 
     <section class="card">
       <h2>Enregistrement de la séance (rejeu)</h2>
-      <p class="lead">Pendant la séance, le lecteur enregistre la voix du présentateur et la navigation à l'intérieur des diapos (vues, éléments révélés, pages ouvertes, sons) : le rejeu les reproduit, synchronisées avec les écrans. La navigation demande la version de <code>svg_slides.js</code> du site des diapos qui la signale au lecteur.</p>
+      <p class="lead">Pendant la séance, le lecteur enregistre la voix du présentateur et la navigation à l'intérieur des diapos (vues, éléments révélés par <code>showCache</code>, pages web ouvertes par <code>showWebPage</code> et leur fermeture, sons) : le rejeu les reproduit, synchronisées avec les écrans. La navigation demande que le site des diapos publie <code>js/chaoticum_bridge.js</code>, chargé par <code>svg_slides.js</code> et <code>svg_slides7.js</code>.</p>
       <div class="grid">
         <div class="field"><label class="check"><input id="rec-audio" type="checkbox"> Enregistrer la voix du présentateur</label><span class="help">Micro de l'ordinateur du lecteur ; fichier archivé avec la séance (et dans Omeka S).</span></div>
         <div class="field"><label for="rec-bitrate">Débit de l'audio (bit/s)</label><input id="rec-bitrate" type="number" min="16000" max="256000" step="8000"><span class="help">48 000 : environ 11 Mo pour 30 min, suffisant pour la voix.</span></div>
@@ -696,6 +696,26 @@ function askDelete(p, tr) {
     el("button", { className: "btn", textContent: "Annuler", onclick: () => document.querySelector("#delete-row")?.remove() })))));
 }
 
+// suppression d'une séance (s) ou de toutes les séances (s = null) d'une partition : localement, ou aussi dans Omeka S
+function askDeleteSessions(p, s, anchor, omekaAvailable) {
+  document.querySelector("#delete-sessions")?.remove();
+  const label = s ? `la séance du ${s.startedAt ? new Date(s.startedAt).toLocaleString("fr-FR") : "?"}` : "toutes les séances de cette partition";
+  const run = async omeka => {
+    if (!confirm(`Supprimer définitivement ${label} (enregistrement, voix du présentateur${omeka ? ", item et médias dans Omeka S" : ""}) ? Cette action est irréversible.`)) return;
+    try {
+      const r = await api("/api/chaoticum/participation/delete", { method: "POST", body: s ? { run: p.runId, id: s.id, omeka } : { run: p.runId, all: true, omeka } });
+      toast(`${r.removed.length} séance(s) supprimée(s)${r.local ? ` (${r.local} locale(s))` : ""}${r.omeka ? (r.omeka.error ? ` — Omeka S : ${r.omeka.error}` : ` — ${r.omeka.seances} dans Omeka S`) : ""}`);
+      openPartition(p);
+    } catch (e) { toast("Suppression impossible : " + e.message); }
+  };
+  const box = el("div", { className: "toolbar", style: "margin:4px 0" },
+    el("span", { textContent: `Supprimer ${label} :` }),
+    !s || s.source.includes("local") ? el("button", { className: "btn danger", textContent: "de l'archive locale seulement", onclick: () => run(false) }) : null,
+    omekaAvailable ? el("button", { className: "btn danger", textContent: "localement et dans Omeka S", onclick: () => run(true) }) : null,
+    el("button", { className: "btn", textContent: "Annuler", onclick: () => document.querySelector("#delete-sessions")?.remove() }));
+  anchor.after(anchor.tagName === "TR" ? el("tr", { id: "delete-sessions" }, el("td", { colSpan: 7 }, box)) : Object.assign(box, { id: "delete-sessions" }));
+}
+
 // réparation des diagrammes écrits directement par un modèle (même logique que src/lib/chaoticum/mermaid.ts)
 function repairMermaid(code) {
   const lab = (s, max) => { const t = String(s ?? "").replace(/["“”]/g, "'").replace(/[|\r\n]+/g, " ").replace(/\s+/g, " ").trim(); return t.length > max ? `${t.slice(0, max - 1)}…` : t; };
@@ -869,7 +889,12 @@ async function openPartition(p) {
     const r = await api(`/api/chaoticum/participations?run=${encodeURIComponent(p.runId)}`);
     if (!r.participations.length) { $("#p-sessions").textContent = "Aucune séance jouée pour cette partition."; return; }
     $("#p-sessions").className = "";
-    $("#p-sessions").replaceChildren(el("div", { className: "table-wrap" }, el("table", { className: "data" },
+    const inOmeka = r.participations.some(s => s.source.includes("omeka"));
+    $("#p-sessions").replaceChildren(
+      el("div", { className: "toolbar", style: "margin:0 0 8px" },
+        el("span", { className: "muted", textContent: `${r.participations.length} séance(s)` }),
+        el("button", { className: "btn danger", textContent: "Supprimer toutes les séances…", onclick: e => askDeleteSessions(p, null, e.target.closest(".toolbar"), inOmeka) })),
+      el("div", { className: "table-wrap" }, el("table", { className: "data" },
       el("thead", {}, el("tr", {}, ["Date", "Mode", "Durée", "Écrans parcourus", "Contributions", "Source", ""].map(h => el("th", { textContent: h })))),
       el("tbody", {}, r.participations.map(s => el("tr", {},
         el("td", { textContent: s.startedAt ? new Date(s.startedAt).toLocaleString("fr-FR") : "—" }),
@@ -881,7 +906,8 @@ async function openPartition(p) {
         el("td", { style: "min-width:190px" },
           el("a", { className: "btn", href: `/jouer?run=${encodeURIComponent(p.runId)}&replay=${encodeURIComponent(s.id)}`, target: "_blank", textContent: "Rejouer", style: "margin:0 4px 4px 0" }),
           el("button", { className: "btn", textContent: "Lien public", title: "QR code du rejeu en lecture seule, à partager", onclick: () => shareSession(p.runId, s.id), style: "margin:0 4px 4px 0" }),
-          pdfLink(`/api/chaoticum/pdf?run=${encodeURIComponent(p.runId)}&id=${encodeURIComponent(s.id)}`, "PDF", "Exporter la séance en PDF : déroulé prévu et réel, écrans, contributions, transcription, annotations"))))))),
+          pdfLink(`/api/chaoticum/pdf?run=${encodeURIComponent(p.runId)}&id=${encodeURIComponent(s.id)}`, "PDF", "Exporter la séance en PDF : déroulé prévu et réel, écrans, contributions, transcription, annotations"),
+          el("button", { className: "btn danger", textContent: "Supprimer", title: "Supprimer cette séance (enregistrement, voix, et éventuellement Omeka S)", onclick: e => askDeleteSessions(p, s, e.target.closest("tr"), s.source.includes("omeka")), style: "margin:0 4px 4px 0" }))))))),
       el("div", { id: "p-share", className: "hidden", style: "margin-top:12px" }));
   } catch (e) { $("#p-sessions").textContent = "Séances indisponibles : " + e.message; }
 }

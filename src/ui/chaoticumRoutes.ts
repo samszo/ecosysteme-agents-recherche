@@ -569,6 +569,45 @@ export function chaoticumRoutes(ctx: Ctx): Record<string, Handler> {
     return r.json();
   }
 
+  // suppression de séances d'une partition (ids, ou toutes) : fichier local, voix enregistrée et, si demandé,
+  // item Omeka S de la séance avec ses médias (JSON, audio, transcription)
+  async function deleteParticipations(runId: string, ids: string[] | null, inOmeka: boolean) {
+    const files = fs.existsSync(partsDir(runId)) ? fs.readdirSync(partsDir(runId)).filter(f => f.endsWith(".json")) : [];
+    const records = files.flatMap(f => { try { return [JSON.parse(fs.readFileSync(path.join(partsDir(runId), f), "utf-8"))]; } catch { return []; } });
+    const wanted = (id: string) => !ids || ids.includes(id);
+    let local = 0;
+    const removed = new Set<string>();
+    for (const p of records.filter(x => wanted(x.id))) {
+      fs.rmSync(path.join(partsDir(runId), `${p.id}.json`), { force: true });
+      local++; removed.add(p.id);
+      // voix : la clé (début de la séance) n'appartient qu'à cette séance, sauf si une autre séance gardée la cite
+      const key = p.audio?.key;
+      if (key && AUDIO_KEY.test(key) && !records.some(x => !wanted(x.id) && x.audio?.key === key)) {
+        fs.rmSync(audioDir(runId, key), { recursive: true, force: true });
+        for (const f of [...nextChunk.keys()]) if (f.startsWith(audioDir(runId, key))) nextChunk.delete(f);
+      }
+    }
+    let omeka: { seances: number; error?: string } | null = null;
+    if (inOmeka) {
+      omeka = { seances: 0 };
+      try {
+        const omk = await ctx.serverOmk();
+        const items = await omk.getAllItems(`property[0][property]=dcterms:type&property[0][type]=eq&property[0][text]=${encodeURIComponent(ctx.config().omeka.participationType)}`);
+        for (const it of items) {
+          let data: any = {};
+          try { data = JSON.parse(val(it, "curation:data") ?? "{}"); } catch { /* données illisibles */ }
+          const id = val(it, "dcterms:identifier");
+          if (data.runId !== runId || !id || !wanted(id)) continue;
+          await omk.deleteResource(it["o:id"]);
+          omeka.seances++; removed.add(id);
+        }
+      } catch (e) { omeka.error = (e as Error).message; }
+    }
+    if (!removed.size && !omeka?.error) throw new Error(ids?.length === 1 ? "Séance introuvable" : "Aucune séance à supprimer");
+    console.log(`🗑️ Séances supprimées (${runId}) : ${local} locale(s)${omeka ? `, ${omeka.seances} dans Omeka S` : ""}`);
+    return { local, omeka, removed: [...removed] };
+  }
+
   // ==========================================
   // Routes
   // ==========================================
@@ -951,6 +990,14 @@ export function chaoticumRoutes(ctx: Ctx): Record<string, Handler> {
     "POST /api/chaoticum/participation": async (req, res) => {
       try { ctx.sendJson(res, 200, await saveParticipation(await ctx.readBody(req))); }
       catch (e) { ctx.sendJson(res, 400, { error: (e as Error).message }); }
+    },
+
+    // suppression de séances : { run, id } pour une séance, { run, all: true } pour toutes ; omeka: true pour Omeka S aussi
+    "POST /api/chaoticum/participation/delete": async (req, res) => {
+      const { run: runId, id, all, omeka } = await ctx.readBody(req);
+      if (!validId(runId) || (!all && !validId(id))) return ctx.sendJson(res, 400, { error: "Séance invalide" });
+      try { ctx.sendJson(res, 200, await deleteParticipations(runId, all ? null : [id], !!omeka)); }
+      catch (e) { ctx.sendJson(res, 404, { error: (e as Error).message }); }
     },
 
     "GET /api/chaoticum/participations": async (_req, res, url) => {

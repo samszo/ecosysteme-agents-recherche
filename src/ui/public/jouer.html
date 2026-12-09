@@ -272,7 +272,8 @@ let P = null;                 // partition
 let current = 0, previous = null;
 // séance en direct
 let started = false, startedAt = null, enteredAt = Date.now(), events = [], saved = false;
-// navigation à l'intérieur des diapos (svg_slides.js) : { at, screen, type: slide|click|close|soundClose, slide?, n? }
+// navigation à l'intérieur des diapos (svg_slides.js + chaoticum_bridge.js) :
+// { at, screen, type: slide|showCache|cache|showWebPage|closeWebPage|playSon|soundClose|click|close, slide?, id?, url?, n? }
 let slideNav = [];
 // voix du présentateur : { key, parts: [{ part, at, mime, bytes, duration }] } (une partie par reprise de la séance)
 let audioInfo = null;
@@ -817,11 +818,30 @@ window.addEventListener("message", e => {
   if (!frame || e.source !== frame.contentWindow) return;
   if (REPLAY) { if (m.type === "ready") replaySlideReady(); return; }
   if (!started || saved || FOLLOW || !recCfg.slideNavigation || m.type === "ready") return;
-  const action = m.type === "slide" ? { slide: Number(m.slide) } : m.type === "click" ? { n: Number(m.n) } : {};
-  if (!["slide", "click", "close", "soundClose"].includes(m.type)) return;
-  slideNav.push({ at: new Date().toISOString(), screen: current, type: m.type, ...action });
+  const action = slideAction(m);
+  if (!action) return;
+  slideNav.push({ at: new Date().toISOString(), screen: current, ...action });
   saveDraft();
 });
+// résumé de la navigation enregistrée (« 12 vue(s), 5 élément(s) révélé(s), 2 page(s) web »)
+function slideNavSummary(nav) {
+  const n = t => nav.filter(x => x.type === t).length;
+  return [[n("slide"), "vue(s)"], [n("showCache"), "élément(s) révélé(s)"], [n("showWebPage"), "page(s) web"], [n("playSon"), "son(s)"], [n("click"), "clic(s)"]]
+    .filter(([k]) => k).map(([k, l]) => `${k} ${l}`).join(", ") || `${nav.length} action(s)`;
+}
+// action de navigation reçue de la diapo (ou relue au rejeu), contrôlée : type connu, identifiant ou adresse valides
+function slideAction(m) {
+  const id = typeof m.id === "string" && /^[\w.:-]{1,120}$/.test(m.id) ? m.id : null;
+  const url = typeof m.url === "string" && m.url.length <= 2000 && /^https?:\/\//i.test(m.url) ? m.url : null;
+  switch (m.type) {
+    case "slide": return Number.isFinite(Number(m.slide)) ? { type: "slide", slide: Number(m.slide) } : null;
+    case "click": return Number.isInteger(Number(m.n)) ? { type: "click", n: Number(m.n) } : null;
+    case "showCache": case "cache": return id ? { type: m.type, id } : null;
+    case "showWebPage": case "playSon": return url ? { type: m.type, url } : null;
+    case "closeWebPage": case "close": case "soundClose": return { type: m.type };
+    default: return null;
+  }
+}
 
 // ==========================================
 // Transcription de la parole du présentateur
@@ -1496,8 +1516,8 @@ function applySlideNav() {
   if (!slideReady) return;
   const t = replayNow();
   while (slideApplied < slideQueue.length && new Date(slideQueue[slideApplied].at).getTime() <= t) {
-    const a = slideQueue[slideApplied++];
-    slideCommand(a.type === "slide" ? { command: "slide", slide: a.slide } : a.type === "click" ? { command: "click", n: a.n } : { command: a.type });
+    const { type, ...args } = slideAction(slideQueue[slideApplied++]) ?? {};
+    if (type) slideCommand({ command: type, ...args });
   }
 }
 
@@ -1622,7 +1642,7 @@ async function load() {
     overlay(el("h2", { textContent: "Rejeu de la séance" }),
       el("p", {}, `${new Date(R.startedAt).toLocaleString("fr-FR")} · ${R.events.length} passage(s) d'écran · ${(R.contributions ?? []).length} contribution(s) · ${mmss(R.elapsedSeconds ?? 0)}`),
       el("p", { className: "muted", textContent: "Les écrans défilent selon les temps enregistrés (vitesse réglable) ; les contributions apparaissent au moment où elles ont été reçues et affichées." }),
-      R.audio?.parts?.length || R.slideNav?.length ? el("p", { className: "muted", textContent: [R.audio?.parts?.length ? `La voix du présentateur est rejouée (jusqu'à ×${recCfg.audioMaxSpeed ?? 2}).` : "", R.slideNav?.length ? `La navigation dans les diapos (${R.slideNav.length} action(s)) est reproduite.` : ""].filter(Boolean).join(" ") }) : null,
+      R.audio?.parts?.length || R.slideNav?.length ? el("p", { className: "muted", textContent: [R.audio?.parts?.length ? `La voix du présentateur est rejouée (jusqu'à ×${recCfg.audioMaxSpeed ?? 2}).` : "", R.slideNav?.length ? `La navigation dans les diapos est reproduite : ${slideNavSummary(R.slideNav)}.` : ""].filter(Boolean).join(" ") }) : null,
       el("button", { className: "primary", textContent: "Lancer le rejeu", onclick: () => { $("#overlay").classList.add("hidden"); togglePlay(); } }));
     return;
   }

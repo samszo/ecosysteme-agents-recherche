@@ -6,7 +6,7 @@ import path from "path";
 import type { Browser, Page } from "playwright";
 
 // actions qui changent ce que l'on voit (les sons ne donnent pas de copie d'écran)
-export const VISUAL_ACTIONS = new Set(["slide", "showCache", "cache", "showWebPage", "closeWebPage", "click", "close"]);
+export const VISUAL_ACTIONS = new Set(["slide", "showCache", "cache", "showWebPage", "closeWebPage", "click", "close", "encadre", "decadre", "scroll"]);
 
 export interface CaptureOptions {
   // taille de la fenêtre (celle des copies d'écran des diapos)
@@ -23,6 +23,10 @@ export interface CaptureOptions {
 export const captureName = (i: number) => `nav_${String(i).padStart(3, "0")}.png`;
 
 const validId = (id: unknown) => typeof id === "string" && /^[\w.:-]{1,120}$/.test(id);
+const validK = (k: unknown) => Number.isInteger(k) && (k as number) >= 0;
+const validPos = (v: unknown) => Number.isFinite(Number(v)) && Number(v) >= 0;
+// élément désigné par son id ou son rang dans le document de la diapo
+const elementRef = (a: any) => (validId(a.id) ? { id: a.id } : validK(a.k) ? { k: a.k } : null);
 const validUrl = (u: unknown) => typeof u === "string" && u.length <= 2000 && /^https?:\/\//i.test(u);
 
 // commande envoyée au pont pour une action enregistrée (null : action inconnue ou invalide)
@@ -33,6 +37,8 @@ function command(a: any): Record<string, unknown> | null {
     case "showCache": case "cache": return validId(a.id) ? { command: a.type, id: a.id } : null;
     case "showWebPage": case "playSon": return validUrl(a.url) ? { command: a.type, url: a.url } : null;
     case "closeWebPage": case "close": case "soundClose": return { command: a.type };
+    case "encadre": case "decadre": { const r = elementRef(a); return r ? { command: a.type, ...r } : null; }
+    case "scroll": return validPos(a.x) && validPos(a.y) ? { command: "scroll", x: Number(a.x), y: Number(a.y), ...(elementRef(a) ?? {}) } : null;
     default: return null;
   }
 }
@@ -126,6 +132,9 @@ export function actionLabel(a: any): string {
     case "closeWebPage": case "close": return "Page web fermée";
     case "click": return `Clic sur l'élément ${a.n}`;
     case "playSon": return `Son : ${a.url}`;
+    case "encadre": return `Élément encadré (${a.id ?? `n° ${a.k}`})`;
+    case "decadre": return `Cadre retiré (${a.id ?? `n° ${a.k}`})`;
+    case "scroll": return `Défilement${a.id || a.k !== undefined ? ` de l'élément ${a.id ?? `n° ${a.k}`}` : ""} (${a.x}, ${a.y})`;
     default: return String(a.type);
   }
 }

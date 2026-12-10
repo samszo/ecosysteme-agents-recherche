@@ -826,14 +826,20 @@ window.addEventListener("message", e => {
 // résumé de la navigation enregistrée (« 12 vue(s), 5 élément(s) révélé(s), 2 page(s) web »)
 function slideNavSummary(nav) {
   const n = t => nav.filter(x => x.type === t).length;
-  return [[n("slide"), "vue(s)"], [n("showCache"), "élément(s) révélé(s)"], [n("showWebPage"), "page(s) web"], [n("playSon"), "son(s)"], [n("click"), "clic(s)"]]
+  return [[n("slide"), "vue(s)"], [n("showCache"), "élément(s) révélé(s)"], [n("showWebPage"), "page(s) web"], [n("playSon"), "son(s)"], [n("click"), "clic(s)"], [n("encadre"), "encadré(s)"], [n("scroll"), "défilement(s)"]]
     .filter(([k]) => k).map(([k, l]) => `${k} ${l}`).join(", ") || `${nav.length} action(s)`;
 }
 // action de navigation reçue de la diapo (ou relue au rejeu), contrôlée : type connu, identifiant ou adresse valides
 function slideAction(m) {
   const id = typeof m.id === "string" && /^[\w.:-]{1,120}$/.test(m.id) ? m.id : null;
   const url = typeof m.url === "string" && m.url.length <= 2000 && /^https?:\/\//i.test(m.url) ? m.url : null;
+  // élément sans id : rang dans le document de la diapo
+  const k = Number.isInteger(m.k) && m.k >= 0 && m.k < 1e6 ? m.k : null;
+  const pos = v => Number.isFinite(Number(v)) && Number(v) >= 0 && Number(v) < 1e7 ? Math.round(Number(v)) : null;
   switch (m.type) {
+    case "encadre": case "decadre": return id ? { type: m.type, id } : k !== null ? { type: m.type, k } : null;
+    // défilement de la page (ni id ni k) ou d'un élément
+    case "scroll": return pos(m.x) !== null && pos(m.y) !== null ? { type: "scroll", x: pos(m.x), y: pos(m.y), ...(id ? { id } : k !== null ? { k } : {}) } : null;
     case "slide": return Number.isFinite(Number(m.slide)) ? { type: "slide", slide: Number(m.slide) } : null;
     case "click": return Number.isInteger(Number(m.n)) ? { type: "click", n: Number(m.n) } : null;
     case "showCache": case "cache": return id ? { type: m.type, id } : null;

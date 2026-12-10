@@ -118,7 +118,9 @@ export const defaultChaoticumConfig = {
 
   // diapos : site ConfErrance (une présentation = un dossier contenant slide.html)
   slides: {
-    siteUrl: "https://samszo.github.io/ConfErrance/",
+    siteUrl: "https://samszo.humanum-p8.fr/ConfErrance/docs/",
+    // anciennes adresses du site : remplacées par siteUrl à la lecture des partitions déjà générées
+    previousSiteUrls: ["https://samszo.github.io/ConfErrance/"] as string[],
     // liste des présentations : dossier local s'il existe, sinon arborescence du dépôt GitHub
     localDir: "/Users/samszo/Sites/ConfErrance/docs",
     repo: "samszo/ConfErrance",
@@ -180,6 +182,15 @@ export const defaultChaoticumConfig = {
     slideNavigation: true,
     // vitesse de rejeu au-delà de laquelle l'audio est coupé (au-delà, la parole devient inintelligible)
     audioMaxSpeed: 2,
+    // PDF de la séance : copie d'écran de la diapo après chaque action enregistrée (vue, élément révélé ou masqué,
+    // page web), faite par Chromium à l'enregistrement de la séance puis gardée avec elle
+    pdfCaptures: true,
+    // attente minimale après une action avant la copie (la fin d'une transition de vue est attendue en plus)
+    // et après l'ouverture d'une page web (ms)
+    captureSettleMs: 800,
+    captureWebPageMs: 4000,
+    // nombre maximal de copies par séance
+    maxCaptures: 150,
   },
 
   // annotation collective pendant la séance (personnes qui suivent la présentation, présentateur) : traits de couleur

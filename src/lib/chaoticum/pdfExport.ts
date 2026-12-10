@@ -2,6 +2,7 @@
 // et réel, un chapitre par écran (contenu, copie d'écran, diagramme, contributions, transcription, annotations),
 // coût — imprimée par Chromium (Playwright)
 import type { Partition, Screen } from "./partition";
+import { actionLabel } from "./slideCaptures";
 
 const LABELS: Record<string, string> = { citation: "Citation", diapo: "Diapo", question: "Question", contribution: "Contributions", diagramme: "Diagramme", introduction: "Introduction", argumentaire: "Argumentaire", conclusion: "Conclusion" };
 const STATUS: Record<string, string> = { ok: "dans le temps", warning: "dépassé", danger: "très dépassé" };
@@ -19,6 +20,8 @@ export interface PdfInput {
   participation?: any;
   // copies d'écran des diapos (nom du fichier → data URI)
   images: Map<string, string>;
+  // copies d'écran de la navigation dans les diapos (numéro de l'action dans slideNav → data URI)
+  navCaptures?: Map<number, string>;
 }
 
 function screenContent(s: Screen, images: Map<string, string>): string {
@@ -46,7 +49,7 @@ function screenContent(s: Screen, images: Map<string, string>): string {
   return `<p class="muted">Contenu non généré.</p>`;
 }
 
-export function sessionHtml({ partition: p, participation: r, images }: PdfInput): string {
+export function sessionHtml({ partition: p, participation: r, images, navCaptures = new Map() }: PdfInput): string {
   const t0 = r ? new Date(r.startedAt).getTime() : 0;
   const events: any[] = r?.events ?? [];
   const overrides = new Map<string, any>((r?.overrides ?? []).map((o: any) => [o.id, o]));
@@ -67,10 +70,14 @@ export function sessionHtml({ partition: p, participation: r, images }: PdfInput
     const segs = transcript.filter(x => x.screen === i);
     const anns = annotations.filter(a => a.screen === i);
     const highlights = anns.filter(a => a.kind === "highlight" && a.text);
+    // navigation dans la diapo : une copie d'écran par action visible, dans l'ordre de la séance
+    const nav = ((r?.slideNav ?? []) as any[]).map((a, n) => ({ ...a, n })).filter(a => a.screen === i);
+    const shots = nav.filter(a => navCaptures.has(a.n));
     return `<section class="screen">
       <h2><span class="badge t-${esc(s.type)}">${esc(LABELS[s.type] ?? s.type)}</span> Écran ${i + 1}
         <span class="when">prévu ${mmss(s.start)} – ${mmss(s.start + s.duration)} (${mmss(s.duration)})${r ? ` · ${ev.length ? `réel ${mmss(seconds)}${ev.length > 1 ? ` en ${ev.length} passages` : ""} · <b class="st-${worst(ev)}">${STATUS[worst(ev)]}</b>` : "non parcouru"}` : ""}</span></h2>
       ${screenContent(s, images)}
+      ${nav.length ? `<h3>Navigation dans la diapo (${nav.length} action(s))</h3>${shots.length ? `<div class="navshots">${shots.map(a => `<figure><img src="${navCaptures.get(a.n)}" alt=""><figcaption><span class="muted">${hhmm(a.at, t0)}</span> ${esc(actionLabel(a))}</figcaption></figure>`).join("")}</div>` : ""}${nav.length > shots.length ? `<ul class="navlist">${nav.filter(a => !navCaptures.has(a.n)).map(a => `<li><span class="muted">${hhmm(a.at, t0)}</span> ${esc(actionLabel(a))}</li>`).join("")}</ul>` : ""}` : ""}
       ${recv.length ? `<h3>Contributions reçues (${recv.length})</h3>${contribList(recv)}` : ""}
       ${anns.length ? `<h3>Annotations du public (${anns.length})</h3><p>${byPosition(anns)}</p>${highlights.map(h => `<p class="hl" style="border-color:${esc(h.color)}">« ${esc(h.text)} » — ${esc(h.position)}${h.author?.name ? `, ${esc(h.author.name)}` : ""}</p>`).join("")}` : ""}
       ${segs.length ? `<h3>Transcription</h3>${segs.map(x => `<p class="seg"><span class="muted">${hhmm(x.at, t0)}</span> ${esc(x.text)}</p>`).join("")}` : ""}
@@ -95,7 +102,8 @@ export function sessionHtml({ partition: p, participation: r, images }: PdfInput
   td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
   /* couverture (bilan, déroulé, coût) seule sur sa page ; un écran n'est pas coupé entre deux pages s'il y tient */
   .cover { break-after: page; border-bottom: 0; }
-  .screen { break-inside: avoid; border-top: 1px solid #e3dde0; padding-top: 10pt; margin-top: 12pt; }
+  .screen:not(:has(.navshots)) { break-inside: avoid; }
+  .screen { border-top: 1px solid #e3dde0; padding-top: 10pt; margin-top: 12pt; }
   .screen:first-of-type { border-top: 0; margin-top: 0; padding-top: 0; }
   .badge { font-size: 8.5pt; color: #fff; border-radius: 99pt; padding: 1pt 7pt; background: #777; }
   .t-citation { background: #2f6db0; } .t-diapo { background: #2e8b57; } .t-question { background: #c2477d; } .t-contribution { background: #d0802e; }
@@ -105,6 +113,11 @@ export function sessionHtml({ partition: p, participation: r, images }: PdfInput
   .cite-media { display: grid; grid-template-columns: 38% 1fr; gap: 10pt; align-items: start; } .cite-media img { width: 100%; border-radius: 4pt; }
   .comment { border-left: 3px solid #2f6db0; padding-left: 8pt; } .ref { color: #555; font-size: 9.5pt; }
   img.shot { width: 100%; border: 1px solid #ddd; border-radius: 4pt; }
+  /* copies de la navigation : deux par ligne, une copie n'est pas coupée entre deux pages */
+  h3 { break-after: avoid; }
+  .navshots { display: grid; grid-template-columns: 1fr 1fr; gap: 8pt; }
+  .navshots figure { margin: 0; break-inside: avoid; } .navshots img { width: 100%; border: 1px solid #ddd; border-radius: 3pt; }
+  .navshots figcaption { font-size: 8.5pt; margin-top: 2pt; word-break: break-all; } .navlist { font-size: 9pt; padding-left: 14pt; }
   .question { font-size: 16pt; font-weight: 650; margin: 0 0 4pt; } .dtitle { font-weight: 650; margin: 0 0 4pt; }
   pre.mermaid { background: none; text-align: center; margin: 0; } pre.mermaid svg { max-width: 100%; max-height: 150mm; }
   .cadre-title { font-size: 18pt; font-weight: 700; } .sub { font-size: 12pt; color: #555; margin: 2pt 0; } .credits { color: #a23b62; }

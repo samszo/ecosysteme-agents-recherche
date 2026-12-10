@@ -5,6 +5,7 @@ import path from "path";
 import crypto from "crypto";
 import type { Omk } from "../lib/omeka/omk";
 import type { Albert } from "../lib/albert/albert";
+import { captureSlideNav, captureName } from "../lib/chaoticum/slideCaptures";
 import { containerUrl } from "../lib/omeka/omk";
 import { PARTITIONS_DIR, type ChaoticumConfig } from "../config/chaoticum";
 import { deleteContribution, frameable, readContributions, updateContribution } from "../lib/chaoticum/grist";
@@ -144,7 +145,18 @@ export function chaoticumRoutes(ctx: Ctx): Record<string, Handler> {
     if (!r.ok) throw new Error(`Omeka S ${r.status} sur le fichier`);
     return Buffer.from(await r.arrayBuffer());
   }
-  const readPartition = async (runId: string) => JSON.parse((await readFile(runId, "partition.json")).toString("utf-8"));
+  // partition ; les adresses des diapos sur un ancien site (slides.previousSiteUrls) pointent vers slides.siteUrl
+  const readPartition = async (runId: string) => {
+    let json = (await readFile(runId, "partition.json")).toString("utf-8");
+    const { siteUrl, previousSiteUrls = [] } = ctx.config().slides;
+    const site = String(siteUrl).replace(/\/?$/, "/");
+    for (const old of previousSiteUrls) {
+      const from = String(old).replace(/\/?$/, "/");
+      // adresses écrites avec et sans « / » final (champ siteUrl de la partition)
+      if (from !== site) json = json.split(JSON.stringify(from).slice(1, -1)).join(site).split(`"${from.slice(0, -1)}"`).join(`"${site}"`);
+    }
+    return JSON.parse(json);
+  };
 
   // suivi en direct par des personnes authentifiées (Google, GitHub, comptes locaux) et annotations collectives
   const auth = createAuth(ctx);
@@ -398,6 +410,21 @@ export function chaoticumRoutes(ctx: Ctx): Record<string, Handler> {
 
   const partsDir = (runId: string) => path.join(partDir(runId), "participations");
   const audioDir = (runId: string, key: string) => path.join(partDir(runId), "audio", key);
+  // copies d'écran de la navigation dans les diapos d'une séance (PDF)
+  const capturesDir = (runId: string, id: string) => path.join(partsDir(runId), `${id}_captures`);
+  const capturing = new Map<string, Promise<number[]>>();
+  // copies manquantes faites une seule fois à la fois par séance ; renvoie les numéros d'action photographiés
+  function navCaptures(partition: any, participation: any): Promise<number[]> {
+    const c = ctx.config();
+    if (c.recording?.pdfCaptures === false || !participation?.slideNav?.length || !validId(participation.id) || !validId(partition.runId)) return Promise.resolve([]);
+    const dir = capturesDir(partition.runId, participation.id);
+    if (!capturing.has(dir)) {
+      capturing.set(dir, captureSlideNav(partition, participation, dir, {
+        viewport: c.slides.viewport, settleMs: c.recording.captureSettleMs, webPageMs: c.recording.captureWebPageMs, max: c.recording.maxCaptures,
+      }).finally(() => capturing.delete(dir)));
+    }
+    return capturing.get(dir)!;
+  }
 
   // partie audio d'une séance : archive locale, sinon média Omeka S (identifiant <run>/audio_<clé>_partNN.<ext>)
   async function readAudio(runId: string, key: string, part: number): Promise<{ data: Buffer; type: string }> {
@@ -468,6 +495,9 @@ export function chaoticumRoutes(ctx: Ctx): Record<string, Handler> {
     } catch (e) {
       error = (e as Error).message;
     }
+    readPartition(p.runId).then(part => navCaptures(part, record))
+      .then(n => n.length && console.log(`📸 ${n.length} copie(s) de la navigation dans les diapos (séance ${id})`))
+      .catch(e => console.warn("⚠️ Copies de la navigation dans les diapos :", (e as Error).message));
     return { id, itemId, error, adminUrl: itemId ? adminUrl() + itemId : null, ...shareLink(record.shareToken) };
   }
 
@@ -579,6 +609,7 @@ export function chaoticumRoutes(ctx: Ctx): Record<string, Handler> {
     const removed = new Set<string>();
     for (const p of records.filter(x => wanted(x.id))) {
       fs.rmSync(path.join(partsDir(runId), `${p.id}.json`), { force: true });
+      fs.rmSync(capturesDir(runId, p.id), { recursive: true, force: true });
       local++; removed.add(p.id);
       // voix : la clé (début de la séance) n'appartient qu'à cette séance, sauf si une autre séance gardée la cite
       const key = p.audio?.key;
@@ -1018,8 +1049,14 @@ export function chaoticumRoutes(ctx: Ctx): Record<string, Handler> {
         for (const name of new Set<string>(partition.screens.flatMap((x: any) => (x.diapo?.screenshot ? [x.diapo.screenshot] : [])))) {
           try { images.set(name, `data:image/png;base64,${(await readFile(runId, name)).toString("base64")}`); } catch { /* copie d'écran absente */ }
         }
+        // copies de la navigation dans les diapos (faites à l'enregistrement, sinon maintenant)
+        const navCapturesMap = new Map<number, string>();
+        if (participation) {
+          const shots = await navCaptures(partition, { ...participation, id: participation.id ?? id }).catch(e => { console.warn("⚠️ Copies de la navigation :", (e as Error).message); return [] as number[]; });
+          for (const n of shots) navCapturesMap.set(n, `data:image/png;base64,${fs.readFileSync(path.join(capturesDir(runId, participation.id ?? id!), captureName(n))).toString("base64")}`);
+        }
         const when = (participation?.startedAt ?? partition.createdAt ?? "").slice(0, 10);
-        const pdf = await renderPdf(sessionHtml({ partition, participation, images }), `${partition.title} — ${participation ? `séance du ${new Date(participation.startedAt).toLocaleString("fr-FR")}` : "partition"}`);
+        const pdf = await renderPdf(sessionHtml({ partition, participation, images, navCaptures: navCapturesMap }), `${partition.title} — ${participation ? `séance du ${new Date(participation.startedAt).toLocaleString("fr-FR")}` : "partition"}`);
         const file = `${participation ? "seance" : "partition"}_${String(partition.title ?? "chaoticum").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^\w-]+/g, "_").slice(0, 60)}_${when}.pdf`;
         res.writeHead(200, { "Content-Type": "application/pdf", "Content-Disposition": `attachment; filename="${file}"`, "Content-Length": pdf.length });
         res.end(pdf);

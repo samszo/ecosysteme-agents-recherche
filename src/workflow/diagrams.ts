@@ -11,6 +11,7 @@ import { SEMINARIO_INSTRUCTIONS } from "../agents/seminarioAgent";
 import { SLIDE_DESCRIBER_INSTRUCTIONS } from "../agents/slideDescriberAgent";
 import { EDITOR_INSTRUCTIONS } from "../agents/editorAgent";
 import { FRAME_INSTRUCTIONS } from "../agents/frameAgent";
+import { TRANSLATOR_INSTRUCTIONS } from "../agents/translatorAgent";
 import { IMAGE_DESCRIBER_INSTRUCTIONS } from "../agents/imageDescriberAgent";
 import { CONTRADICTOR_INSTRUCTIONS, CONTRADICTOR_PROMPT } from "../agents/contradictorAgent";
 import { RESEARCHER_PROFILE_INSTRUCTIONS, RESEARCHER_PROFILE_PROMPT } from "../agents/researcherProfileAgent";
@@ -55,6 +56,7 @@ export const AGENTS: Record<string, AgentInfo> = {
   "seminario-agent": { id: "seminario-agent", usageTag: "(seminarioAgent)", legacyUsage: ["Cohérence, questions et diagrammes (RAG)", "Questions et diagrammes"], estimate: { inputTokens: 1150, outputTokens: 580, callsPerRun: 6 }, name: "Compositeur de séquences", role: "choisit les matériaux cohérents, la question et le diagramme de chaque séquence", model: "analytique", instructions: SEMINARIO_INSTRUCTIONS, note: "La réponse suit un schéma (question, intention, nœuds et liens du diagramme)." },
   "image-describer-agent": { id: "image-describer-agent", usageTag: "(imageDescriberAgent)", estimate: { inputTokens: 1500, outputTokens: 400, callsPerRun: 3200 }, name: "Descripteur d'images", role: "analyse les images des pages annotées avec Diigo (index RAG)", model: "vision", instructions: IMAGE_DESCRIBER_INSTRUCTIONS, note: "La demande contient l'image (vignette Omeka S) et le titre de la page ; la réponse suit un schéma (titre, mots-clés, description, texte visible)." },
   "slide-describer-agent": { id: "slide-describer-agent", usageTag: "(slideDescriberAgent)", legacyUsage: ["Description des diapos (vision)"], estimate: { inputTokens: 1500, outputTokens: 300, callsPerRun: 6 }, name: "Descripteur de diapositives", role: "décrit les diapos à partir de leur copie d'écran", model: "vision", instructions: SLIDE_DESCRIBER_INSTRUCTIONS, note: "La demande contient la copie d'écran et le texte de la diapo ; la réponse suit un schéma (titre, mots-clés, description)." },
+  "translator-agent": { id: "translator-agent", usageTag: "(translatorAgent)", estimate: { inputTokens: 250, outputTokens: 120, callsPerRun: 6 }, name: "Traducteur de citations", role: "détecte la langue des citations et les traduit dans la langue de la partition", model: "analytique", instructions: TRANSLATOR_INSTRUCTIONS, note: "La demande contient la langue de la partition et la citation ; la réponse suit un schéma (langue, traduction)." },
   "editor-agent": { id: "editor-agent", usageTag: "(editorAgent)", legacyUsage: ["Raccourcissement des questions"], estimate: { inputTokens: 80, outputTokens: 25, callsPerRun: 6 }, name: "Correcteur d'écran", role: "raccourcit les questions trop longues pour l'écran", model: "vision", instructions: EDITOR_INSTRUCTIONS, note: "La demande est la question à raccourcir." },
   "contradictor-agent": { id: "contradictor-agent", usageTag: "(contradictorAgent)", estimate: { inputTokens: 4000, outputTokens: 900, callsPerRun: 1 }, name: "Contradicteur", role: "rédige une réponse contradictoire argumentée aux mails reçus par le mailbot d'une adresse autorisée (brouillon validé par l'administrateur)", model: "analytique", instructions: CONTRADICTOR_INSTRUCTIONS, prompt: CONTRADICTOR_PROMPT,
     promptHelp: "Variables : {{correspondant}} (auteur du mail et chercheur dont l'historique est archivé), {{message}} (mail à contredire), {{fil}} (messages précédents du fil), {{extraits}} (RAG, numérotés), {{references}} (notices de la collection Zotero). La réponse suit un schéma (sujet, corps, objections et extraits utilisés)." },
@@ -102,13 +104,13 @@ export const DIAGRAMS: Record<"paper" | "explo" | "chaoticum" | "mailbot", Workf
     title: "chaoticumSeminario",
     stages: [
       [{ id: "material", label: "Matière de la partition", description: "Écrans prévus ; citations et diapos choisies selon le thème (index RAG ou tirage au hasard)", agents: ["curator-agent", "seminario-agent", "editor-agent"] }],
-      [{ id: "compose", label: "Composition", description: "Description des diapos, question et diagramme de chaque séquence, questions raccourcies pour l'écran", agents: ["slide-describer-agent", "seminario-agent", "editor-agent"] }],
+      [{ id: "compose", label: "Composition", description: "Description des diapos, question et diagramme de chaque séquence, questions raccourcies pour l'écran, citations traduites dans la langue de la partition", agents: ["slide-describer-agent", "seminario-agent", "editor-agent", "translator-agent"] }],
       [{ id: "frame", label: "Cadre de la séance", description: "Écrans d'introduction, d'argumentaire général et de conclusion (remerciements), rédigés à partir de toute la partition", agents: ["frame-agent"] }],
     ],
     outside: [
       { id: "index", label: "Indexation des diapos", description: "Bouton « Indexer les diapos » : description des diapos pour l'index RAG", agents: ["slide-describer-agent"] },
       { id: "index-diigo", label: "Indexation des annotations Diigo", description: "Bouton « Indexer les annotations Diigo » : pages, passages surlignés, texte des médias et analyse des images", agents: ["image-describer-agent"] },
-      { id: "regenerate", label: "Éditeur d'écran", description: "Nouvelle question, nouveau diagramme ou nouveau texte de cadre pour un écran ; ajout des écrans de cadre à une partition existante", agents: ["seminario-agent", "editor-agent", "frame-agent"] },
+      { id: "regenerate", label: "Éditeur d'écran", description: "Nouvelle question, nouveau diagramme ou nouveau texte de cadre pour un écran ; ajout des écrans de cadre à une partition existante ; traduction d'une citation changée", agents: ["seminario-agent", "editor-agent", "frame-agent", "translator-agent"] },
     ],
   },
   mailbot: {

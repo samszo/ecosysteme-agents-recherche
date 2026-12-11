@@ -18,6 +18,10 @@ export interface Citation {
   source: { key: string | null; title: string; creators: string; year: string; url: string | null };
   // image affichée avec la citation (page Diigo illustrée, image analysée) : vignette Omeka S
   image?: { url: string; original?: string; mediaId?: number; title?: string } | null;
+  // langue de la citation (ISO 639-1, détectée par translatorAgent) et traduction dans la langue de la partition,
+  // affichée en grand au-dessus de l'original quand les deux langues diffèrent
+  lang?: string;
+  translation?: { lang: string; text: string } | null;
 }
 
 type CitationsConfig = ChaoticumConfig["citations"];

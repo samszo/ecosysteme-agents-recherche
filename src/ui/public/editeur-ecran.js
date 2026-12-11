@@ -141,6 +141,8 @@ export function openScreenEditor(opts) {
         text: el("textarea", { rows: 4, value: c.text ?? "" }), comment: el("textarea", { rows: 2, value: c.comment ?? "" }),
         creators: el("input", { value: c.source?.creators ?? "" }), year: el("input", { value: c.source?.year ?? "" }),
         title: el("input", { value: c.source?.title ?? "" }), page: el("input", { value: c.page ?? "" }),
+        // traduction dans la langue de la partition (refaite à l'enregistrement si le texte de la citation change)
+        ...(c.translation?.text ? { translation: el("textarea", { rows: 4, value: c.translation.text }) } : {}),
       };
       // lien vers la page web et image de la citation (Diigo) : ceux de l'écran, puis ceux de la citation reprise
       const media = el("div", { className: "ed-cite-media" });
@@ -219,9 +221,11 @@ export function openScreenEditor(opts) {
       };
       q.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); search(); } };
       source.onchange = () => { if (q.value.trim()) search(); };
-      return [field("Citation", I.text, true), field("Commentaire", I.comment, true), field("Auteurs", I.creators), field("Année", I.year), field("Titre de la référence", I.title), field("Page", I.page),
+      return [field("Citation", I.text, true),
+        I.translation ? field(`Traduction (${c.lang ?? "?"} → ${c.translation.lang}) : affichée en grand, l'original en petit ; vider pour ne montrer que l'original`, I.translation, true) : null,
+        field("Commentaire", I.comment, true), field("Auteurs", I.creators), field("Année", I.year), field("Titre de la référence", I.title), field("Page", I.page),
         el("div", { className: "ed-field wide" }, el("label", { textContent: "Lien et image (citations Diigo)" }), media),
-        el("div", { className: "ed-field wide" }, el("label", { textContent: "Choisir une autre citation dans les index" }), el("div", { className: "ed-row" }, source, q, el("button", { type: "button", className: "ed-btn", textContent: "Chercher", onclick: search })), results)];
+        el("div", { className: "ed-field wide" }, el("label", { textContent: "Choisir une autre citation dans les index" }), el("div", { className: "ed-row" }, source, q, el("button", { type: "button", className: "ed-btn", textContent: "Chercher", onclick: search })), results)].filter(Boolean);
     },
     diapo() {
       const d = s().diapo ?? {};
@@ -402,7 +406,7 @@ export function openScreenEditor(opts) {
   const changesOf = () => {
     const I = state.I ?? {}, v = k => I[k]?.value;
     const ch = { duration: Number(durationInput.value), ...(type !== s().type ? { type } : {}) };
-    if (type === "citation") ch.citation = { text: v("text"), comment: v("comment"), creators: v("creators"), year: v("year"), title: v("title"), page: v("page"),
+    if (type === "citation") ch.citation = { text: v("text"), ...(I.translation ? { translation: v("translation") } : {}), comment: v("comment"), creators: v("creators"), year: v("year"), title: v("title"), page: v("page"),
       ...(state.pick ? { pick: state.pick } : {}), ...(state.dropLink ? { dropLink: true } : {}), ...(state.dropImage ? { dropImage: true } : {}) };
     if (type === "diapo") ch.diapo = { path: v("path"), diapo: Number(v("diapo")) };
     if (type === "question") ch.question = { text: v("text"), intention: v("intention") };

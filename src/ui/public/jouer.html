@@ -44,6 +44,11 @@
   .cite-media { display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); gap: 3cqw; align-items: center; }
   .cite-media img { width: 100%; max-height: 72cqh; object-fit: contain; background: #fff; border-radius: 10px; display: block; }
   blockquote.citation.from-image { font-size: clamp(18px, 2.2cqw, 32px); }
+  /* citation traduite : la traduction en grand, l'original en dessous, plus petit */
+  blockquote.citation.original { font-size: clamp(14px, 1.6cqw, 23px); margin-top: 2.2cqh; opacity: .72; font-style: italic; }
+  blockquote.citation.original::before, blockquote.citation.original::after { color: var(--muted); }
+  .original-lang { font-size: clamp(11px, 0.9cqw, 14px); color: var(--muted); text-transform: uppercase; letter-spacing: .08em; margin-top: 2.2cqh; }
+  .original-lang + blockquote.citation.original { margin-top: .6cqh; }
   .ref a.page-link { color: var(--accent); }
   .ref { margin-top: 3cqh; font-size: clamp(15px, 1.5cqw, 22px); color: var(--muted); }
   .comment { margin-top: 2cqh; font-size: clamp(14px, 1.3cqw, 19px); border-left: 3px solid var(--t-citation); padding-left: 12px; color: var(--ink); opacity: .85; }
@@ -427,8 +432,12 @@ async function render() {
   if (s.type === "citation" && s.citation) {
     const ci = s.citation;
     // citation Diigo : image de la page (ou image analysée) et lien vers la page web
+    // citation dans une autre langue que celle de la partition : traduction en grand, original en petit
+    const tr = ci.translation?.text ? ci.translation : null;
     const text = [
-      el("blockquote", { className: `citation${ci.kind === "image" ? " from-image" : ""}`, textContent: ci.text }),
+      tr ? el("blockquote", { className: `citation${ci.kind === "image" ? " from-image" : ""}`, textContent: tr.text, lang: tr.lang }) : null,
+      tr ? el("div", { className: "original-lang", textContent: `original${ci.lang ? ` (${ci.lang})` : ""}` }) : null,
+      el("blockquote", { className: `citation${ci.kind === "image" ? " from-image" : ""}${tr ? " original" : ""}`, textContent: ci.text, ...(ci.lang ? { lang: ci.lang } : {}) }),
       ci.comment ? el("div", { className: "comment", textContent: ci.comment }) : null,
       el("div", { className: "ref" }, refOf(ci), ci.page ? `, p. ${ci.page}` : "", ci.author ? ` · ${ci.kind === "image" ? "image annotée par" : "surligné par"} ${ci.author}` : "",
         // lien vers la page web : citations Diigo seulement (pages annotées : clé O<id> ; le lien Zotero n'est pas projeté)
@@ -1444,7 +1453,7 @@ function followUrl() {
 // personnes connectées (présentateur) : compte, écran consulté, suivi du direct, annotations
 function renderPeoplePanel() {
   const url = followUrl();
-  const PROVIDERS = { cas: "CAS", google: "Google", github: "GitHub", local: "compte local" };
+  const PROVIDERS = { cas: "CAS", google: "Google", github: "GitHub", gitlab: "GitLab", edu: "fédération académique", local: "compte local" };
   const all = annotationList();
   $("#drawer").replaceChildren(...[
     panelHead(`Personnes connectées (${people.length})`),

@@ -1,5 +1,6 @@
 // Authentification des personnes qui suivent une présentation (chaoticumSeminario, pages /public/suivre) :
-// Google (OpenID Connect), GitHub (OAuth), CAS d'un établissement (par défaut celui de l'université Paris 8) ou
+// Google (OpenID Connect), GitHub (OAuth), GitLab (OAuth, gitlab.com ou une instance), fédération académique
+// (OpenID Connect : eduGAIN / Fédération Éducation-Recherche via un mandataire OIDC), CAS d'un établissement (par défaut celui de l'université Paris 8) ou
 // comptes locaux (users.json, mots de passe hachés avec scrypt).
 // La session est un cookie signé (HMAC) : ni base de sessions, ni donnée personnelle stockée côté serveur.
 import http from "http";
@@ -7,7 +8,7 @@ import fs from "fs";
 import path from "path";
 import crypto from "crypto";
 
-export interface AuthUser { id: string; name: string; provider: "google" | "github" | "cas" | "local"; email?: string }
+export interface AuthUser { id: string; name: string; provider: "google" | "github" | "gitlab" | "edu" | "cas" | "local"; email?: string }
 type Handler = (req: http.IncomingMessage, res: http.ServerResponse, url: URL) => Promise<void> | void;
 
 interface AuthCtx {
@@ -23,17 +24,18 @@ const SESSION_COOKIE = "chaoticum_session", OAUTH_COOKIE = "chaoticum_oauth";
 const SESSION_HOURS = 12;
 const b64 = (s: string | Buffer) => Buffer.from(s).toString("base64url");
 
+// variables d'environnement de chaque fournisseur (identifiant et secret du client)
 const PROVIDERS = {
-  google: {
-    authorize: "https://accounts.google.com/o/oauth2/v2/auth", token: "https://oauth2.googleapis.com/token",
-    scope: "openid email profile", id: "GOOGLE_CLIENT_ID", secret: "GOOGLE_CLIENT_SECRET",
-  },
-  github: {
-    authorize: "https://github.com/login/oauth/authorize", token: "https://github.com/login/oauth/access_token",
-    scope: "read:user user:email", id: "GITHUB_CLIENT_ID", secret: "GITHUB_CLIENT_SECRET",
-  },
+  google: { id: "GOOGLE_CLIENT_ID", secret: "GOOGLE_CLIENT_SECRET" },
+  github: { id: "GITHUB_CLIENT_ID", secret: "GITHUB_CLIENT_SECRET" },
+  gitlab: { id: "GITLAB_CLIENT_ID", secret: "GITLAB_CLIENT_SECRET" },
+  edu: { id: "EDU_CLIENT_ID", secret: "EDU_CLIENT_SECRET" },
 } as const;
 type Provider = keyof typeof PROVIDERS;
+interface Endpoints { authorize: string; token: string; userinfo?: string; scope: string; basicAuth?: boolean }
+const GITLAB_DEFAULT = "https://gitlab.com";
+// découverte OpenID Connect (fédération académique), gardée une heure
+const discovered = new Map<string, { at: number; doc: any }>();
 
 // adresse de retour après connexion : seulement une page de suivi de ce serveur
 const safeNext = (n: string | null) => (n && /^\/public\/[\w/?=&%.-]*$/.test(n) && !n.startsWith("//") ? n : "/public/suivre");
@@ -86,7 +88,7 @@ export function createAuth(ctx: AuthCtx) {
     const rules = String(ctx.readEnv().AUTH_ALLOWED ?? "").split(/[,\s]+/).map(s => s.trim().toLowerCase()).filter(Boolean);
     if (!rules.length) return true;
     const email = (u.email ?? "").toLowerCase();
-    return rules.some(r => (r.startsWith("@") ? email.endsWith(r) : r.startsWith("github:") ? u.provider === "github" && u.id === r : email === r));
+    return rules.some(r => (r.startsWith("@") ? email.endsWith(r) : /^(github|gitlab):/.test(r) ? u.id === r : email === r));
   }
 
   // ==========================================
@@ -100,7 +102,30 @@ export function createAuth(ctx: AuthCtx) {
   // essais de connexion locale par adresse IP (10 par quart d'heure)
   const attempts = new Map<string, { n: number; until: number }>();
 
-  const configured = (p: Provider) => { const env = ctx.readEnv(); return !!(env[PROVIDERS[p].id] && env[PROVIDERS[p].secret]); };
+  const configured = (p: Provider) => { const env = ctx.readEnv(); return !!(env[PROVIDERS[p].id] && env[PROVIDERS[p].secret] && (p !== "edu" || eduIssuer())); };
+  const httpsUrl = (v: string | undefined, def = "") => { const s = (v ?? "").trim().replace(/\/+$/, ""); return /^https:\/\/[^\s]+$/.test(s) ? s : def; };
+  // GitLab : gitlab.com ou l'instance de GITLAB_URL ; fédération académique : émetteur OpenID Connect EDU_ISSUER
+  const gitlabUrl = () => httpsUrl(ctx.readEnv().GITLAB_URL, GITLAB_DEFAULT);
+  const gitlabLabel = () => ctx.readEnv().GITLAB_LABEL || (gitlabUrl() === GITLAB_DEFAULT ? "GitLab" : new URL(gitlabUrl()).hostname);
+  const eduIssuer = () => httpsUrl(ctx.readEnv().EDU_ISSUER);
+  const eduLabel = () => ctx.readEnv().EDU_LABEL || "Fédération Éducation-Recherche (eduGAIN)";
+  async function endpoints(p: Provider): Promise<Endpoints> {
+    if (p === "google") return { authorize: "https://accounts.google.com/o/oauth2/v2/auth", token: "https://oauth2.googleapis.com/token", userinfo: "https://openidconnect.googleapis.com/v1/userinfo", scope: "openid email profile" };
+    if (p === "github") return { authorize: "https://github.com/login/oauth/authorize", token: "https://github.com/login/oauth/access_token", scope: "read:user user:email" };
+    if (p === "gitlab") { const b = gitlabUrl(); return { authorize: `${b}/oauth/authorize`, token: `${b}/oauth/token`, userinfo: `${b}/api/v4/user`, scope: "read_user" }; }
+    const issuer = eduIssuer();
+    let d = discovered.get(issuer);
+    if (!d || Date.now() - d.at > 3600_000) {
+      const r = await fetch(`${issuer}/.well-known/openid-configuration`, { headers: { Accept: "application/json" } });
+      if (!r.ok) throw new Error(`découverte OpenID Connect impossible (${r.status})`);
+      d = { at: Date.now(), doc: await r.json() };
+      discovered.set(issuer, d);
+    }
+    const doc = d.doc, ok = (u: unknown) => typeof u === "string" && /^https:\/\//.test(u);
+    if (!ok(doc.authorization_endpoint) || !ok(doc.token_endpoint)) throw new Error("configuration OpenID Connect incomplète");
+    const methods: string[] = doc.token_endpoint_auth_methods_supported ?? ["client_secret_basic"];
+    return { authorize: doc.authorization_endpoint, token: doc.token_endpoint, ...(ok(doc.userinfo_endpoint) ? { userinfo: doc.userinfo_endpoint } : {}), scope: "openid email profile", basicAuth: !methods.includes("client_secret_post") };
+  }
 
   // ==========================================
   // CAS (protocole CAS 2 : /login puis /serviceValidate) : CAS_URL, par défaut celui de l'université Paris 8 ;
@@ -117,11 +142,13 @@ export function createAuth(ctx: AuthCtx) {
   // OAuth : redirection vers le fournisseur, puis retour avec un code
   // ==========================================
   function oauthStart(p: Provider): Handler {
-    return (req, res, url) => {
+    return async (req, res, url) => {
       if (!configured(p)) return fail(res, `Connexion ${p} non configurée`);
+      let e: Endpoints;
+      try { e = await endpoints(p); } catch (err) { return fail(res, `Connexion ${p === "edu" ? eduLabel() : p} impossible : ${(err as Error).message}`); }
       const state = crypto.randomBytes(16).toString("hex");
-      const q = new URLSearchParams({ client_id: ctx.readEnv()[PROVIDERS[p].id]!, redirect_uri: `${origin(req)}/public/auth/${p}/callback`, response_type: "code", scope: PROVIDERS[p].scope, state, ...(p === "google" ? { prompt: "select_account" } : {}) });
-      res.writeHead(302, { "Set-Cookie": cookie(req, OAUTH_COOKIE, sign({ state, p, next: safeNext(url.searchParams.get("next")), exp: Date.now() + 600_000 }), 600), Location: `${PROVIDERS[p].authorize}?${q}` });
+      const q = new URLSearchParams({ client_id: ctx.readEnv()[PROVIDERS[p].id]!, redirect_uri: `${origin(req)}/public/auth/${p}/callback`, response_type: "code", scope: e.scope, state, ...(p === "google" ? { prompt: "select_account" } : {}) });
+      res.writeHead(302, { "Set-Cookie": cookie(req, OAUTH_COOKIE, sign({ state, p, next: safeNext(url.searchParams.get("next")), exp: Date.now() + 600_000 }), 600), Location: `${e.authorize}?${q}` });
       res.end();
     };
   }
@@ -133,17 +160,37 @@ export function createAuth(ctx: AuthCtx) {
       if (url.searchParams.get("error")) return fail(res, `Connexion refusée (${url.searchParams.get("error")})`);
       const env = ctx.readEnv();
       try {
-        const tokenRes = await fetch(PROVIDERS[p].token, {
-          method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
-          body: new URLSearchParams({ client_id: env[PROVIDERS[p].id]!, client_secret: env[PROVIDERS[p].secret]!, code: url.searchParams.get("code") ?? "", redirect_uri: `${origin(req)}/public/auth/${p}/callback`, grant_type: "authorization_code" }),
+        const e = await endpoints(p);
+        const id = env[PROVIDERS[p].id]!, sec = env[PROVIDERS[p].secret]!;
+        // secret du client dans le corps, ou en authentification HTTP Basic si le serveur OpenID Connect l'exige
+        const tokenRes = await fetch(e.token, {
+          method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json",
+            ...(e.basicAuth ? { Authorization: `Basic ${Buffer.from(`${encodeURIComponent(id)}:${encodeURIComponent(sec)}`).toString("base64")}` } : {}) },
+          body: new URLSearchParams({ client_id: id, ...(e.basicAuth ? {} : { client_secret: sec }), code: url.searchParams.get("code") ?? "", redirect_uri: `${origin(req)}/public/auth/${p}/callback`, grant_type: "authorization_code" }),
         });
         const token: any = await tokenRes.json();
         if (!token.access_token) throw new Error(token.error_description || token.error || `jeton refusé (${tokenRes.status})`);
         const get = async (u: string) => { const r = await fetch(u, { headers: { Authorization: `Bearer ${token.access_token}`, Accept: "application/json", "User-Agent": "chaoticumSeminario" } }); if (!r.ok) throw new Error(`profil indisponible (${r.status})`); return r.json(); };
         let user: AuthUser;
         if (p === "google") {
-          const info: any = await get("https://openidconnect.googleapis.com/v1/userinfo");
+          const info: any = await get(e.userinfo!);
           user = { id: `google:${info.sub}`, name: info.name || info.email, provider: "google", ...(info.email_verified ? { email: info.email } : {}) };
+        } else if (p === "gitlab") {
+          const info: any = await get(e.userinfo!);
+          // adresse confirmée du compte (renvoyée au propriétaire du jeton avec la portée read_user)
+          const email = info.confirmed_at !== null ? info.email : undefined;
+          user = { id: `gitlab:${String(info.username).toLowerCase()}`, name: info.name || info.username, provider: "gitlab", ...(email ? { email } : {}) };
+        } else if (p === "edu") {
+          // fédération : identifiant persistant (sub), nom et adresse transmis par l'établissement d'origine
+          // jeton d'identité reçu directement du serveur (TLS) : ses revendications servent si userinfo manque
+          let claims: any = {};
+          try { claims = JSON.parse(Buffer.from(String(token.id_token ?? "").split(".")[1] ?? "", "base64url").toString("utf-8")); } catch { /* pas de jeton d'identité */ }
+          const info: any = { ...claims, ...(e.userinfo ? await get(e.userinfo) : {}) };
+          const sub = String(info.sub ?? "");
+          if (!sub) throw new Error("identifiant de la personne absent");
+          const eppn = info.eduperson_principal_name ?? info.eppn;
+          const name = info.name || [info.given_name, info.family_name].filter(Boolean).join(" ") || eppn || info.email || sub;
+          user = { id: `edu:${String(eppn || sub).toLowerCase()}`, name, provider: "edu", ...(info.email && info.email_verified !== false ? { email: info.email } : {}) };
         } else {
           const info: any = await get("https://api.github.com/user");
           const emails: any[] = await get("https://api.github.com/user/emails").catch(() => []);
@@ -161,12 +208,17 @@ export function createAuth(ctx: AuthCtx) {
       res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
       res.end(fs.readFileSync(path.join(ctx.publicDir, "connexion.html")));
     },
-    "GET /public/auth/providers": (req, res) => ctx.sendJson(res, 200, { google: configured("google"), github: configured("github"), cas: casUrl() ? { label: casLabel() } : false, local: readUsers().length > 0, user: currentUser(req) }),
+    "GET /public/auth/providers": (req, res) => ctx.sendJson(res, 200, { google: configured("google"), github: configured("github"),
+      gitlab: configured("gitlab") ? { label: gitlabLabel() } : false, edu: configured("edu") ? { label: eduLabel() } : false, cas: casUrl() ? { label: casLabel() } : false, local: readUsers().length > 0, user: currentUser(req) }),
     "GET /public/auth/me": (req, res) => { const u = currentUser(req); ctx.sendJson(res, u ? 200 : 401, u ? { user: u } : { error: "Non connecté" }); },
     "GET /public/auth/google": oauthStart("google"),
     "GET /public/auth/google/callback": oauthCallback("google"),
     "GET /public/auth/github": oauthStart("github"),
     "GET /public/auth/github/callback": oauthCallback("github"),
+    "GET /public/auth/gitlab": oauthStart("gitlab"),
+    "GET /public/auth/gitlab/callback": oauthCallback("gitlab"),
+    "GET /public/auth/edu": oauthStart("edu"),
+    "GET /public/auth/edu/callback": oauthCallback("edu"),
 
     // CAS : redirection vers la page de connexion de l'établissement (l'adresse de retour garde la page à suivre)
     "GET /public/auth/cas": (req, res, url) => {
@@ -220,8 +272,9 @@ export function createAuth(ctx: AuthCtx) {
     // gestion des comptes locaux (page de configuration, protégée comme le reste de l'application)
     "GET /api/auth/users": (req, res) => ctx.sendJson(res, 200, {
       users: readUsers().map(({ login, name, createdAt }) => ({ login, name, createdAt })),
-      providers: { google: configured("google"), github: configured("github"), cas: casUrl() ? { label: casLabel(), url: casUrl() } : false },
-      callbacks: { google: `${origin(req)}/public/auth/google/callback`, github: `${origin(req)}/public/auth/github/callback`, cas: casService(req) },
+      providers: { google: configured("google"), github: configured("github"), gitlab: configured("gitlab") ? { label: gitlabLabel(), url: gitlabUrl() } : false,
+        edu: configured("edu") ? { label: eduLabel(), url: eduIssuer() } : false, cas: casUrl() ? { label: casLabel(), url: casUrl() } : false },
+      callbacks: Object.fromEntries([...Object.keys(PROVIDERS).map(k => [k, `${origin(req)}/public/auth/${k}/callback`]), ["cas", casService(req)]]),
     }),
     "POST /api/auth/users": async (req, res) => {
       const { login, name, password } = await ctx.readBody(req);

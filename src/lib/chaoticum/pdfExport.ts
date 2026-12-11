@@ -35,7 +35,9 @@ function screenContent(s: Screen, images: Map<string, string>): string {
     const c = s.citation;
     const ref = [c.source?.creators, c.source?.year, c.source?.title].filter(Boolean).join(", ");
     const img = http(c.image?.url);
-    return `<div class="${img ? "cite-media" : ""}">${img ? `<img src="${esc(img)}" alt="">` : ""}<div><blockquote>${esc(c.text)}</blockquote>
+    // citation traduite : la traduction, puis l'original en plus petit
+    const tr = c.translation?.text ? c.translation : null;
+    return `<div class="${img ? "cite-media" : ""}">${img ? `<img src="${esc(img)}" alt="">` : ""}<div>${tr ? `<blockquote lang="${esc(tr.lang)}">${esc(tr.text)}</blockquote><blockquote class="original"${c.lang ? ` lang="${esc(c.lang)}"` : ""}>${esc(c.text)}</blockquote>` : `<blockquote>${esc(c.text)}</blockquote>`}
       ${c.comment ? `<p class="comment">${esc(c.comment)}</p>` : ""}<p class="ref">${esc(ref)}${c.page ? `, p. ${esc(c.page)}` : ""}${c.author ? ` · surligné par ${esc(c.author)}` : ""}${http(c.source?.url) ? ` · <a href="${esc(c.source!.url)}">source</a>` : ""}</p></div></div>`;
   }
   if (s.diapo) {
@@ -110,6 +112,7 @@ export function sessionHtml({ partition: p, participation: r, images, navCapture
   .t-diagramme { background: #7a5bb5; } .t-introduction { background: #2f9693; } .t-argumentaire { background: #9a7a2e; } .t-conclusion { background: #b5544a; }
   .st-ok { color: #2e7d4f; } .st-warning { color: #b9770e; } .st-danger { color: #c0392b; }
   blockquote { font: italic 13pt/1.45 Georgia, serif; margin: 0; } blockquote::before { content: "« "; } blockquote::after { content: " »"; }
+  blockquote.original { font-size: 10pt; color: #666; margin-top: 4pt; }
   .cite-media { display: grid; grid-template-columns: 38% 1fr; gap: 10pt; align-items: start; } .cite-media img { width: 100%; border-radius: 4pt; }
   .comment { border-left: 3px solid #2f6db0; padding-left: 8pt; } .ref { color: #555; font-size: 9.5pt; }
   img.shot { width: 100%; border: 1px solid #ddd; border-radius: 4pt; }

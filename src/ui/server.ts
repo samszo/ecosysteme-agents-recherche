@@ -105,16 +105,24 @@ const ENV_FIELDS = [
   { key: "OMKS_KEY_CREDENTIAL", label: "Secret de la clé Omeka S", secret: true, group: "Omeka S" },
   ...(APP === "chaoticum" ? [
     { key: "GRIST_API_KEY", label: "Clé API Grist", secret: true, group: "Grist", help: "Facultatif : nécessaire seulement si la table des réponses du formulaire n'est pas publique (Profil › Clé API sur Grist)." },
-    // suivi de la présentation sur un autre appareil (pages /public/suivre) : connexion Google, GitHub ou compte local
+    // suivi de la présentation sur un autre appareil (pages /public/suivre) : connexion Google, GitHub, GitLab, fédération académique, CAS ou compte local
     { key: "GOOGLE_CLIENT_ID", label: "Identifiant client Google", group: "Suivi de la présentation", help: "Console Google Cloud › Identifiants › ID client OAuth (application Web) ; URI de redirection : <adresse publique>/public/auth/google/callback." },
     { key: "GOOGLE_CLIENT_SECRET", label: "Secret client Google", secret: true, group: "Suivi de la présentation" },
     { key: "GITHUB_CLIENT_ID", label: "Identifiant client GitHub", group: "Suivi de la présentation", help: "GitHub › Settings › Developer settings › OAuth Apps ; Authorization callback URL : <adresse publique>/public/auth/github/callback." },
     { key: "GITHUB_CLIENT_SECRET", label: "Secret client GitHub", secret: true, group: "Suivi de la présentation" },
+    { key: "GITLAB_CLIENT_ID", label: "Identifiant d'application GitLab", group: "Suivi de la présentation", help: "GitLab › Préférences › Applications (portée read_user, application confidentielle) ; URI de redirection : <adresse publique>/public/auth/gitlab/callback." },
+    { key: "GITLAB_CLIENT_SECRET", label: "Secret d'application GitLab", secret: true, group: "Suivi de la présentation" },
+    { key: "GITLAB_URL", label: "Instance GitLab", group: "Suivi de la présentation", help: "Vide : https://gitlab.com. Sinon l'adresse https d'une instance (ex. https://gitlab.huma-num.fr)." },
+    { key: "GITLAB_LABEL", label: "Nom affiché de GitLab", group: "Suivi de la présentation", help: "Texte du bouton « Continuer avec … » (par défaut : GitLab, ou le nom de l'instance)." },
+    { key: "EDU_ISSUER", label: "Fédération académique : émetteur OpenID Connect", group: "Suivi de la présentation", help: "Adresse https de l'émetteur OIDC d'un mandataire de la fédération (eduGAIN / Fédération Éducation-Recherche RENATER, ex. eduTEAMS, MyAcademicID), qui publie /.well-known/openid-configuration. Vide : connexion désactivée." },
+    { key: "EDU_CLIENT_ID", label: "Fédération académique : identifiant client", group: "Suivi de la présentation", help: "Donné à l'enregistrement du service auprès du mandataire ; URI de redirection : <adresse publique>/public/auth/edu/callback." },
+    { key: "EDU_CLIENT_SECRET", label: "Fédération académique : secret client", secret: true, group: "Suivi de la présentation" },
+    { key: "EDU_LABEL", label: "Fédération académique : nom affiché", group: "Suivi de la présentation", help: "Texte du bouton (par défaut : Fédération Éducation-Recherche (eduGAIN))." },
     { key: "DIIGO_OMKS_KEY_IDENTITY", label: "Identité de la clé Omeka S (annotations Diigo)", group: "Annotations Diigo", help: "Facultatif : seulement si les items Diigo de l'Omeka S source ne sont pas publics." },
     { key: "DIIGO_OMKS_KEY_CREDENTIAL", label: "Secret de la clé Omeka S (annotations Diigo)", secret: true, group: "Annotations Diigo" },
     { key: "CAS_URL", label: "Serveur CAS", group: "Suivi de la présentation", help: "Connexion avec le compte de l'établissement (protocole CAS). Vide : CAS de l'université Paris 8 (https://cas.univ-paris8.fr/cas) ; « non » pour le désactiver." },
     { key: "CAS_LABEL", label: "Nom affiché du CAS", group: "Suivi de la présentation", help: "Texte du bouton « Se connecter avec … » (par défaut : Université Paris 8)." },
-    { key: "AUTH_ALLOWED", label: "Comptes autorisés", group: "Suivi de la présentation", help: "Facultatif : adresses, domaines (@univ-paris8.fr) ou comptes GitHub (github:identifiant), séparés par des virgules. Vide : tout compte Google ou GitHub. Les comptes locaux sont toujours autorisés." },
+    { key: "AUTH_ALLOWED", label: "Comptes autorisés", group: "Suivi de la présentation", help: "Facultatif : adresses, domaines (@univ-paris8.fr) ou comptes GitHub et GitLab (github:identifiant, gitlab:identifiant), séparés par des virgules. Vide : tout compte connecté. Les comptes locaux et CAS sont toujours autorisés." },
   ] : []),
   ...(APP === "mailbot" ? [
     // boîte du mailbot : lecture (IMAP) et envoi (SMTP) avec le même compte

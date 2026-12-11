@@ -11,6 +11,7 @@ import { hasTheme, themeBlock, type Theme } from "../../../lib/chaoticum/theme";
 import { buildMermaid, repairMermaid, type DiagramEdge } from "../../../lib/chaoticum/mermaid";
 import { diagramFields, shortenQuestion } from "../../../lib/chaoticum/generation";
 import { languageLine } from "../../../lib/chaoticum/language";
+import { translateCitations } from "../../../lib/chaoticum/translate";
 
 // compatibilité : réparation d'un diagramme écrit directement en Mermaid
 export const cleanMermaid = repairMermaid;
@@ -29,7 +30,7 @@ const GenerationSchema = z.object({
 });
 
 // 2. Analyse (génération sans index RAG) : description des copies d'écran (slideDescriberAgent), puis question et
-// diagramme de chaque cycle (seminarioAgent) ; ne fait que ce que l'analyse de cohérence RAG n'a pas déjà produit
+// diagramme de chaque cycle (seminarioAgent), traduction des citations (translatorAgent) ; ne fait que ce que l'analyse de cohérence RAG n'a pas déjà produit
 export const composeStep = createStep({
   id: "compose",
   execute: async ({ inputData }) => {
@@ -86,6 +87,8 @@ ${diapos.map((d, i) => `[D${i + 1}] ${d.name}, diapo ${d.diapo} : ${d.descriptio
         console.warn(`⚠️ Génération impossible pour le cycle ${cycle + 1} :`, (e as Error).message);
       }
     }
+    // citations dans une autre langue que celle de la partition : traduites (l'original reste affiché en petit)
+    await translateCitations(screens, c.language, c.models.analytics);
     return { screens };
   },
 });

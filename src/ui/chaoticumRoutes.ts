@@ -20,6 +20,8 @@ import { retime, spreadDuration, type EditCost } from "../lib/chaoticum/partitio
 import { applyFrame, composeFrame, frameDefaults, insertFrames, isFrame } from "../lib/chaoticum/frame";
 import { renderPdf, sessionHtml } from "../lib/chaoticum/pdfExport";
 import { captureUsage, type UsageSummary } from "../lib/metrics/usage";
+import { translateCitation } from "../lib/chaoticum/translate";
+import { languageCode } from "../lib/chaoticum/language";
 import { estimateImpact } from "../lib/metrics/impact";
 import { workflowConfig } from "../config";
 import { createAuth } from "./auth";
@@ -206,7 +208,14 @@ export function chaoticumRoutes(ctx: Ctx): Record<string, Handler> {
             source: { key: pick.source?.key ? str(pick.source.key, 40) : null, url: http(pick.source?.url) },
             image: pick.image && http(pick.image.url) ? { url: http(pick.image.url)!, original: http(pick.image.original) ?? undefined, mediaId: Number(pick.image.mediaId) || undefined, title: str(pick.image.title ?? "", 300) } : null }
         : (s.citation ?? { key: "manuel", kind: "note", color: null, author: null, date: null, source: { key: null, url: null } });
-      s.citation = { ...base, text: str(c.text), comment: str(c.comment, 1000), page: str(c.page, 40),
+      // texte changé ou autre citation : langue et traduction à refaire (route d'enregistrement) ; sinon traduction
+      // corrigée ou retirée à la main (champ « Traduction » de l'éditeur)
+      const sameText = !pick && str(c.text) === (s.citation?.text ?? "");
+      const { lang, translation, ...kept } = base as any;
+      const tr = typeof c.translation === "string" ? str(c.translation, 5000).trim() : undefined;
+      const lng = languageCode(p.language);
+      const keepLang = sameText ? { ...(lang ? { lang } : {}), ...(tr === undefined ? (translation ? { translation } : {}) : tr ? { translation: { lang: lng, text: tr } } : { translation: null }) } : {};
+      s.citation = { ...kept, ...keepLang, text: str(c.text), comment: str(c.comment, 1000), page: str(c.page, 40),
         // lien et image retirés à la demande (éditeur)
         ...(c.dropImage ? { image: null } : {}),
         source: { ...(base.source ?? { key: null, url: null }), ...(c.dropLink ? { url: null } : {}), creators: str(c.creators, 300), year: str(c.year, 10), title: str(c.title, 500) } };
@@ -889,8 +898,16 @@ export function chaoticumRoutes(ctx: Ctx): Record<string, Handler> {
       try {
         const p = await readPartition(runId);
         const changed = applyScreenChanges(p, Number(index), changes ?? {});
+        // citation nouvelle ou modifiée : langue détectée et traduction dans la langue de la partition
+        const sc = p.screens[Number(index)];
+        let usage: UsageSummary | null = null;
+        if (sc?.citation && !sc.citation.lang && sc.citation.text) {
+          const r = await captureUsage(() => translateCitation(sc.citation, p.language, ctx.config().models.analytics, "Éditeur : traduction (translatorAgent)"));
+          sc.citation = r.result; usage = r.usage;
+        }
         const omeka = await savePartition(p);
-        ctx.sendJson(res, 200, { partition: p, changed, omeka });
+        const cost = usage ? await recordEditCost(runId, Number(index), "traduction", usage) : null;
+        ctx.sendJson(res, 200, { partition: cost?.recorded ? await readPartition(runId) : p, changed, omeka, ...(cost ? { cost } : {}) });
       } catch (e) { ctx.sendJson(res, 400, { error: (e as Error).message }); }
     },
 

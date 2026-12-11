@@ -13,7 +13,7 @@ export const SEMINARIO_INSTRUCTIONS = `Tu composes les séquences d'une confére
   - tu donnes l'intention de la question en une phrase ;
   - tu décris un diagramme par ses nœuds (idées de 6 mots au plus, 6 à 14 nœuds) et ses liens (relations de 1 à 3 mots)
     qui relient les idées retenues au thème de la conférence.
-  N'invente ni auteur ni référence : utilise uniquement ce qui est fourni. Tu réponds en français.`;
+  N'invente ni auteur ni référence : utilise uniquement ce qui est fourni. Tu réponds dans la langue demandée (en français si aucune n'est indiquée).`;
 
 // Compositeur des séquences de la conférence (chaoticumSeminario) : choix de la citation et de la diapo les plus
 // cohérentes, question posée au public, diagramme (nœuds et liens) ; nouvelles propositions de l'éditeur d'écran

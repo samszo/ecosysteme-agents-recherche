@@ -1182,6 +1182,10 @@
 <td>conférence (thème)</td>
 </tr>
 <tr>
+<td><code>language</code></td>
+<td>langue des textes générés pour les écrans (questions, intentions, diagrammes, introduction, argumentaire, conclusion) : <code>fr</code>, <code>en</code>, <code>es</code>, <code>de</code>, <code>it</code>, <code>pt</code>, <code>ar</code>, <code>zh</code>, <code>ja</code>, <code>ru</code>, <code>el</code> (<code>src/lib/chaoticum/language.ts</code>). <code>languageLine</code> ajoute la consigne de langue aux demandes de <code>seminarioAgent</code> (<code>composeStep</code>, <code>ragSelect</code>, <code>regenerate</code>) et de <code>frameAgent</code> (<code>composeFrame</code>) ; la partition garde <code>language</code>, reprise par l&#39;éditeur d&#39;écran pour les nouvelles propositions et posée en attribut <code>lang</code> de la scène par le lecteur. Citations, diapos, descriptions de l&#39;index et textes fixes de la configuration (remerciements, consignes de contribution) ne sont pas traduits</td>
+</tr>
+<tr>
 <td><code>rag.enabled</code>, <code>rag.slidesCollection</code>, <code>rag.zoteroCollection</code>, <code>rag.slidesPerRun</code>, <code>rag.keywordsWeight</code>, <code>rag.notesWeight</code>, <code>rag.searchLimit</code>, <code>rag.chunkSize</code>, <code>rag.chunkOverlap</code></td>
 <td>index RAG</td>
 </tr>

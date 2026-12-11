@@ -67,6 +67,8 @@ export interface Partition {
   timer: ChaoticumConfig["timer"];
   grist: ChaoticumConfig["grist"];
   siteUrl: string;
+  // langue des textes générés (code de language.ts ; absente : français)
+  language?: string;
   citationsScope: { scope: string; collection: string };
   screens: Screen[];
   // coût de la génération (lanceur) et coût cumulé des traitements IA de l'éditeur, avec leur journal

@@ -12,6 +12,7 @@ import { usageSummary } from "../lib/metrics/usage";
 import { estimateImpact, fmtCo2, fmtEnergy, fmtMoney } from "../lib/metrics/impact";
 import { newSeed } from "../lib/chaoticum/random";
 import type { Partition } from "../lib/chaoticum/partition";
+import { languageCode } from "../lib/chaoticum/language";
 
 async function main() {
   console.log(`🚀 chaoticumSeminario : partition « ${c.title} »...`);
@@ -50,7 +51,7 @@ async function main() {
     selection: c.selection.byTheme && theme && (theme.description || theme.program || theme.title !== "Chaoticum Seminario") ? "theme" : "hasard",
     createdAt: startedAt.toISOString(), seed,
     durationSeconds: screens.reduce((s: number, x: any) => s + x.duration, 0) || c.durationMinutes * 60,
-    timer: c.timer, grist: c.grist, siteUrl: c.slides.siteUrl,
+    timer: c.timer, grist: c.grist, siteUrl: c.slides.siteUrl, language: languageCode(c.language),
     citationsScope: { scope: c.citations.scope, collection: c.citations.collection },
     screens,
     status: runResult.status, configItemId,

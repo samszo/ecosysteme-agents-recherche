@@ -2,6 +2,7 @@
 // conférence, recherche dans les deux collections Albert, puis un appel par cycle qui choisit la citation et la diapo
 // les plus cohérentes avec la conférence et rédige la question et le diagramme. Plus de parcours de Zotero ni d'analyse
 // d'image à la génération : les descriptions des diapos et leurs copies d'écran viennent de l'index.
+import { languageLine } from "./language";
 import fs from "fs";
 import path from "path";
 import { z } from "zod";
@@ -168,7 +169,7 @@ export async function ragMaterial(o: { c: ChaoticumConfig; theme: Theme; screens
         schema: z.object(fields),
         prompt: `Séquence ${cycle + 1} de la conférence « ${theme.title} ».
 ${cScreens.length ? `Choisis ${cScreens.length} citation(s) parmi [C…]` : ""}${cScreens.length && dScreens.length ? " et " : ""}${dScreens.length ? `${dScreens.length} diapo(s) parmi [D…]` : ""}${cScreens.length || dScreens.length ? "." : ""}
-${genScreens.length ? "Formule ensuite la question, son intention et le diagramme de la séquence." : ""}
+${genScreens.length ? `Formule ensuite la question, son intention et le diagramme de la séquence.\n${languageLine(c.language)}` : ""}
 ${themed ? `\n${themeBlock(theme)}\n` : ""}${query ? `\nRequête de la séquence : ${query}\n` : ""}
 ${cits.length ? `<citations>\n${cits.map((x, i) => `[C${i + 1}] « ${clip(x.a.text || x.a.comment, 400)} »${x.a.comment && x.a.text ? ` (commentaire : ${clip(x.a.comment, 200)})` : ""} — ${[x.r.creators, x.r.year, x.r.title].filter(Boolean).join(", ")}`).join("\n")}\n</citations>` : ""}
 ${dias.length ? `<diapos>\n${dias.map((e, i) => `[D${i + 1}] ${e.name}, diapo ${e.diapo} : ${e.title}. ${e.description}`).join("\n")}\n</diapos>` : ""}

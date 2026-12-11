@@ -7,6 +7,7 @@ import { askAgent } from "../../agents/ask";
 import { FRAME_TYPES, type ChaoticumConfig, type FrameType } from "../../config/chaoticum";
 import { retime, spreadDuration, type FrameContent, type Screen } from "./partition";
 import { themeBlock, type Theme } from "./theme";
+import { languageLine } from "./language";
 
 export const isFrame = (t: string): t is FrameType => (FRAME_TYPES as readonly string[]).includes(t);
 
@@ -45,7 +46,7 @@ function sequences(screens: Screen[]): string {
 
 // textes des écrans de cadre demandés (un seul appel) ; current : textes actuels à renouveler, hint : consigne de l'animateur
 export async function composeFrame(
-  p: { title: string; description?: string; screens: Screen[] },
+  p: { title: string; description?: string; screens: Screen[]; language?: string },
   c: ChaoticumConfig,
   types: readonly FrameType[] = FRAME_TYPES,
   o: { theme?: Theme; hint?: string; current?: Partial<Record<FrameType, FrameContent>>; source?: string } = {},
@@ -57,6 +58,7 @@ export async function composeFrame(
     model: c.models.analytics, source: o.source ?? "Écrans de cadre (frameAgent)", schema,
     prompt: `Rédige ${types.map(t => ({ introduction: "l'introduction", argumentaire: "l'argumentaire général", conclusion: "la conclusion" })[t]).join(", ")} de la conférence.
 ${themeBlock(theme)}
+${languageLine(p.language ?? "fr")}
 ${c.frame.presenter ? `Intervenant : ${c.frame.presenter}${c.frame.affiliation ? ` (${c.frame.affiliation})` : ""}\n` : ""}${current.length ? `Textes actuels, à renouveler :\n${current.join("\n")}\n` : ""}${o.hint ? `Consigne de l'animateur : ${o.hint}\n` : ""}
 <sequences>
 ${sequences(p.screens) || "(aucune séquence générée)"}

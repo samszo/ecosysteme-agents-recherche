@@ -650,6 +650,7 @@ flowchart TD
 | Clé de configuration | Rôle |
 |---|---|
 | `title`, `description`, `programUrl` | conférence (thème) |
+| `language` | langue des textes générés pour les écrans (questions, intentions, diagrammes, introduction, argumentaire, conclusion) : `fr`, `en`, `es`, `de`, `it`, `pt`, `ar`, `zh`, `ja`, `ru`, `el` (`src/lib/chaoticum/language.ts`). `languageLine` ajoute la consigne de langue aux demandes de `seminarioAgent` (`composeStep`, `ragSelect`, `regenerate`) et de `frameAgent` (`composeFrame`) ; la partition garde `language`, reprise par l'éditeur d'écran pour les nouvelles propositions et posée en attribut `lang` de la scène par le lecteur. Citations, diapos, descriptions de l'index et textes fixes de la configuration (remerciements, consignes de contribution) ne sont pas traduits |
 | `rag.enabled`, `rag.slidesCollection`, `rag.zoteroCollection`, `rag.slidesPerRun`, `rag.keywordsWeight`, `rag.notesWeight`, `rag.searchLimit`, `rag.chunkSize`, `rag.chunkOverlap` | index RAG |
 | `selection.byTheme`, `selection.citationCandidates`, `selection.slideShortlist` | choix orienté par le thème |
 | `screens`, `durationMinutes`, `pattern`, `weights`, `seed` | partition |

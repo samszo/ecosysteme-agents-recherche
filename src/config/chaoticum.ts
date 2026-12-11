@@ -22,6 +22,9 @@ export const defaultChaoticumConfig = {
   // et la formulation des questions
   description: "",
   programUrl: "",
+  // langue des textes générés pour les écrans (questions, diagrammes, introduction, argumentaire, conclusion) :
+  // code de src/lib/chaoticum/language.ts (fr, en, es, de, it, pt, ar, zh, ja, ru, el)
+  language: "fr",
 
   // choix des citations et des diapos : au hasard, ou parmi les plus proches du thème de la conférence
   // (titre, description, programme), départagées au hasard

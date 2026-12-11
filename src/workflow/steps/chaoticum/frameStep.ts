@@ -16,7 +16,7 @@ export const frameStep = createStep({
     console.log(`🧠 Agent : écrans de cadre (${added.join(", ")})...`);
     try {
       const theme = (getStepResult("material") as any)?.theme;
-      applyFrame(screens, await composeFrame({ title: c.title, description: c.description, screens }, c, added, { theme }));
+      applyFrame(screens, await composeFrame({ title: c.title, description: c.description, screens, language: c.language }, c, added, { theme }));
       for (const s of screens.filter(x => x.cadre)) console.log(`   🪧 ${s.type} : ${s.cadre!.title}${s.cadre!.subtitle ? ` — ${s.cadre!.subtitle}` : ""}`);
     } catch (e) {
       // les écrans restent, avec leurs titres par défaut : à compléter dans l'éditeur d'écran

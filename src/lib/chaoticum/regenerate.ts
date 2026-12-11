@@ -8,6 +8,7 @@ import { cycleMaterial, type Partition } from "./partition";
 import { buildMermaid } from "./mermaid";
 import { diagramFields, shortenQuestion } from "./generation";
 import type { ChaoticumConfig } from "../../config/chaoticum";
+import { languageLine } from "./language";
 
 export async function regenerate(p: Partition, index: number, what: "question" | "diagramme", c: ChaoticumConfig, hint = "") {
   const s = p.screens[index];
@@ -22,6 +23,7 @@ export async function regenerate(p: Partition, index: number, what: "question" |
     model: c.models.analytics, source: `Éditeur : ${what} (seminarioAgent)`, schema: schema as z.ZodTypeAny,
     prompt: `Séquence de la conférence « ${p.title} ».${p.description ? `\nDescription : ${p.description}` : ""}
 ${what === "question" ? "Propose une autre question et son intention, à partir des éléments ci-dessous et du thème." : "Décris un autre diagramme (nœuds et liens) qui relie les idées des éléments ci-dessous au thème."}
+${languageLine(p.language ?? "fr")}
 ${current ? `Proposition actuelle, à renouveler : ${current}\n` : ""}${hint ? `Consigne de l'animateur : ${hint}\n` : ""}
 <citations>
 ${citations.map((ci, i) => `[C${i + 1}] « ${ci.text} » — ${[ci.source.creators, ci.source.year, ci.source.title].filter(Boolean).join(", ")}`).join("\n") || "(aucune)"}

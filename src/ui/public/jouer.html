@@ -416,6 +416,8 @@ async function render() {
   $("#b-back").disabled = previous === null;
   [...$("#progress").children].forEach((x, i) => { x.classList.toggle("current", i === current); x.classList.toggle("visited", visited().has(i)); });
   const stage = $("#stage");
+  // langue des textes générés (lecture vocale, césure, correcteur du navigateur)
+  stage.lang = P.language || "fr";
   stage.className = "stage";
   stage.replaceChildren();
   // QR code de participation sur chaque écran (l'écran « Contributions » a le sien, en grand)

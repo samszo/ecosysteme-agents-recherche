@@ -10,6 +10,7 @@ import { cycleMaterial, type Screen } from "../../../lib/chaoticum/partition";
 import { hasTheme, themeBlock, type Theme } from "../../../lib/chaoticum/theme";
 import { buildMermaid, repairMermaid, type DiagramEdge } from "../../../lib/chaoticum/mermaid";
 import { diagramFields, shortenQuestion } from "../../../lib/chaoticum/generation";
+import { languageLine } from "../../../lib/chaoticum/language";
 
 // compatibilité : réparation d'un diagramme écrit directement en Mermaid
 export const cleanMermaid = repairMermaid;
@@ -64,6 +65,7 @@ export const composeStep = createStep({
           model: c.models.analytics, source: "Questions et diagrammes (seminarioAgent)", schema: GenerationSchema,
           prompt: `Séquence ${cycle + 1} de la conférence « ${c.title} ». Le public vient de voir les citations et les diapositives ci-dessous.
 Formule la question, son intention et le diagramme de la séquence${theme && hasTheme(theme) ? ", en les rattachant au thème de la conférence" : ""}.
+${languageLine(c.language)}
 ${theme && hasTheme(theme) ? `\n${themeBlock(theme)}\n` : ""}
 <citations>
 ${citations.map((ci, i) => `[C${i + 1}] « ${ci.text} »${ci.comment ? ` (commentaire : ${ci.comment})` : ""} — ${[ci.source.creators, ci.source.year, ci.source.title].filter(Boolean).join(", ")}`).join("\n") || "(aucune)"}

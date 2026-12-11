@@ -212,7 +212,7 @@
     <div id="stage" class="stage"></div>
     <canvas id="ink" class="ink"></canvas>
   </div>
-  <div id="qr-corner" class="qr-corner hidden" title="Participer : flasher le QR code (clic pour réduire, touche Q)"></div>
+  <div id="qr-corner" class="qr-corner hidden" title="Suivre la séance : flasher le QR code (clic pour réduire, touche Q)"></div>
   <div id="palette" class="palette hidden"></div>
   <div id="captions" class="captions hidden"><span class="final"></span> <span class="interim"></span></div>
   <div id="drawer" class="drawer hidden"></div>
@@ -427,7 +427,8 @@ async function render() {
   stage.replaceChildren();
   // QR code de participation sur chaque écran (l'écran « Contributions » a le sien, en grand)
   const corner = $("#qr-corner");
-  corner?.classList.toggle("hidden", s.type === "contribution" || !P.grist?.formUrl);
+  // QR code de suivi : sur tous les écrans sauf celui des contributions (qui montre celui du formulaire)
+  corner?.classList.toggle("hidden", s.type === "contribution");
 
   if (s.type === "citation" && s.citation) {
     const ci = s.citation;
@@ -1631,8 +1632,7 @@ async function load() {
   document.title = `${P.title} – lecteur`;
   $("#title").textContent = P.title;
   if (!REPLAY) {
-    $("#qr-corner").replaceChildren(el("div", { innerHTML: qrSvg(P.grist?.formUrl) }), el("div", { textContent: "Participer" }),
-      el("a", { className: "follow-link", href: P.grist?.formUrl ?? "#", target: "_blank", rel: "noopener", textContent: (P.grist?.formUrl ?? "").replace(/^https?:\/\//, ""), title: "Formulaire de participation", onclick: e => e.stopPropagation() }));
+    // contenu (QR code de suivi) posé quand l'adresse publique est connue (live/info)
     $("#qr-corner").onclick = () => $("#qr-corner").classList.toggle("small");
   } else $("#qr-corner")?.remove();
   $("#progress").replaceChildren(...P.screens.map((s, i) => el("span", { style: `background:var(--t-${s.type});flex:${s.duration}`, title: `${i + 1}. ${LABELS[s.type]} (${mmss(s.duration)})`, onclick: () => go(i) })));
@@ -1667,9 +1667,11 @@ async function load() {
   sttCfg = { ...sttCfg, ...trCfg };
   recCfg = { ...recCfg, ...(recording ?? {}) };
   ({ grid = [], publicBase = "" } = await api("/api/chaoticum/live/info").catch(() => ({})));
-  // coin « Participer » : lien vers l'adresse publique de la séance, sous le QR code du formulaire
+  // coin : QR code et lien de suivi de la séance (adresse publique), puis lien du formulaire de contribution
   const follow = followUrl();
-  $("#qr-corner")?.append(el("div", { className: "follow-link", style: "color:#111;margin-top:5px", textContent: "Suivre la séance" }), el("a", { className: "follow-link", href: follow, target: "_blank", rel: "noopener", textContent: follow.replace(/^https?:\/\//, ""), title: "Suivre la séance sur un autre appareil (connexion requise)", onclick: e => e.stopPropagation() }));
+  $("#qr-corner")?.replaceChildren(el("div", { innerHTML: qrSvg(follow) }), el("div", { textContent: "Suivre la séance" }),
+    el("a", { className: "follow-link", href: follow, target: "_blank", rel: "noopener", textContent: follow.replace(/^https?:\/\//, ""), title: "Suivre la séance sur un autre appareil (connexion requise)", onclick: e => e.stopPropagation() }),
+    P.grist?.formUrl ? el("a", { className: "follow-link", href: P.grist.formUrl, target: "_blank", rel: "noopener", textContent: "Proposer une adresse web", title: "Formulaire de contribution", style: "margin-top:4px", onclick: e => e.stopPropagation() }) : null);
   $("#b-ink").classList.toggle("on", inkShown());
   presenterEvents();
   $("#b-cc").classList.toggle("on", captionsOn());

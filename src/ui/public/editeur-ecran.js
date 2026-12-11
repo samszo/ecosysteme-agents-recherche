@@ -8,6 +8,8 @@
 const TYPES = ["citation", "diapo", "question", "contribution", "diagramme", "introduction", "argumentaire", "conclusion"];
 const LABELS = { citation: "Citation", diapo: "Diapo", question: "Question", contribution: "Contributions", diagramme: "Diagramme", introduction: "Introduction", argumentaire: "Argumentaire", conclusion: "Conclusion" };
 const FRAME_TYPES = ["introduction", "argumentaire", "conclusion"];
+// langues de traduction (mêmes codes que src/lib/chaoticum/language.ts)
+const LANGS = { fr: "Français", en: "English (anglais)", es: "Español (espagnol)", de: "Deutsch (allemand)", it: "Italiano (italien)", pt: "Português (portugais)", ar: "العربية (arabe)", zh: "中文 (chinois)", ja: "日本語 (japonais)", ru: "Русский (russe)", el: "Ελληνικά (grec)" };
 
 const el = (tag, props = {}, ...children) => {
   const e = Object.assign(document.createElement(tag), props);
@@ -141,9 +143,19 @@ export function openScreenEditor(opts) {
         text: el("textarea", { rows: 4, value: c.text ?? "" }), comment: el("textarea", { rows: 2, value: c.comment ?? "" }),
         creators: el("input", { value: c.source?.creators ?? "" }), year: el("input", { value: c.source?.year ?? "" }),
         title: el("input", { value: c.source?.title ?? "" }), page: el("input", { value: c.page ?? "" }),
-        // traduction dans la langue de la partition (refaite à l'enregistrement si le texte de la citation change)
-        ...(c.translation?.text ? { translation: el("textarea", { rows: 4, value: c.translation.text }) } : {}),
+        // traduction dans la langue de la partition (refaite à l'enregistrement si le texte de la citation change),
+        // ou dans la langue choisie avec le bouton Traduire
+        translation: el("textarea", { rows: 4, value: c.translation?.text ?? "" }),
       };
+      const trLabel = el("label");
+      const trField = el("div", { className: "ed-field wide" }, trLabel, I.translation);
+      state.showTranslation = lang => {
+        if (lang) state.trLang = lang;
+        trLabel.textContent = `Traduction (${c.lang ?? "?"} → ${state.trLang ?? c.translation?.lang ?? "?"}) : affichée en grand, l'original en petit ; vider pour ne montrer que l'original`;
+        trField.hidden = false; state.trShown = true;
+      };
+      trField.hidden = true;
+      if (c.translation?.text) state.showTranslation();
       // lien vers la page web et image de la citation (Diigo) : ceux de l'écran, puis ceux de la citation reprise
       const media = el("div", { className: "ed-cite-media" });
       const showMedia = () => {
@@ -222,7 +234,7 @@ export function openScreenEditor(opts) {
       q.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); search(); } };
       source.onchange = () => { if (q.value.trim()) search(); };
       return [field("Citation", I.text, true),
-        I.translation ? field(`Traduction (${c.lang ?? "?"} → ${c.translation.lang}) : affichée en grand, l'original en petit ; vider pour ne montrer que l'original`, I.translation, true) : null,
+        trField,
         field("Commentaire", I.comment, true), field("Auteurs", I.creators), field("Année", I.year), field("Titre de la référence", I.title), field("Page", I.page),
         el("div", { className: "ed-field wide" }, el("label", { textContent: "Lien et image (citations Diigo)" }), media),
         el("div", { className: "ed-field wide" }, el("label", { textContent: "Choisir une autre citation dans les index" }), el("div", { className: "ed-row" }, source, q, el("button", { type: "button", className: "ed-btn", textContent: "Chercher", onclick: search })), results)].filter(Boolean);
@@ -353,6 +365,7 @@ export function openScreenEditor(opts) {
       };
       I.code.oninput = refresh;
       state.getCode = code;
+      state.setMode = setMode;
       const hint = el("input", { placeholder: "facultatif : orientation souhaitée" });
       const regen = el("button", { type: "button", className: "ed-btn", textContent: "Proposer un autre diagramme (Albert)", onclick: async () => {
         regen.disabled = true; info.textContent = "Proposition en cours…";
@@ -403,10 +416,49 @@ export function openScreenEditor(opts) {
       el("div", { className: "ed-field wide" }, el("label", { textContent: "Nouvelle proposition à partir de toute la partition" }), el("div", { className: "ed-row" }, hint, regen), info)].filter(Boolean);
   }
 
+  // textes de l'écran affiché à traduire ({ clé: texte }) et report de la traduction dans le formulaire
+  function translatable() {
+    const I = state.I ?? {}, t = {};
+    const put = (k, v) => { if (String(v ?? "").trim()) t[k] = String(v); };
+    if (type === "citation") put("text", I.text?.value);
+    if (type === "question") { put("text", I.text?.value); put("intention", I.intention?.value); }
+    if (type === "contribution") put("instruction", I.instruction?.value);
+    if (FRAME_TYPES.includes(type)) {
+      for (const k of ["title", "subtitle", "text", "thanks"]) put(k, I[k]?.value);
+      String(I.points?.value ?? "").split("\n").map(x => x.trim()).filter(Boolean).forEach((x, i) => put(`points.${i}`, x));
+    }
+    if (type === "diagramme") {
+      put("title", I.title?.value);
+      // en mode code, le graphe est relu dans le code (s'il est au format de l'éditeur visuel)
+      const g = state.mode === "visuel" ? state.graph : parseMermaid(I.code?.value ?? "");
+      if (g) { state.trGraph = g; g.nodes.forEach((n, i) => put(`node.${i}`, n.label)); g.edges.forEach((e, i) => put(`edge.${i}`, e.label)); }
+      else state.trGraph = null;
+    }
+    return t;
+  }
+  function applyTranslation(lang, tr) {
+    const I = state.I ?? {};
+    if (type === "citation") { I.translation.value = tr.text ?? I.translation.value; state.showTranslation?.(lang); return; }
+    for (const k of ["text", "intention", "instruction", "title", "subtitle", "thanks"]) if (tr[k] != null && I[k]) I[k].value = tr[k];
+    if (FRAME_TYPES.includes(type) && Object.keys(tr).some(k => k.startsWith("points."))) {
+      const pts = String(I.points.value).split("\n").map(x => x.trim()).filter(Boolean);
+      I.points.value = pts.map((x, i) => tr[`points.${i}`] ?? x).join("\n");
+    }
+    if (type === "question") I.text.oninput?.();
+    if (type === "diagramme" && state.trGraph) {
+      const g = state.trGraph;
+      g.nodes.forEach((n, i) => { if (tr[`node.${i}`] != null) n.label = tr[`node.${i}`]; });
+      g.edges.forEach((e, i) => { if (tr[`edge.${i}`] != null) e.label = tr[`edge.${i}`]; });
+      // code reconstruit puis relu par l'éditeur visuel
+      I.code.value = buildMermaid(g.nodes, g.edges, g.direction);
+      state.mode = "code"; state.setMode?.("visuel");
+    }
+  }
+
   const changesOf = () => {
     const I = state.I ?? {}, v = k => I[k]?.value;
     const ch = { duration: Number(durationInput.value), ...(type !== s().type ? { type } : {}) };
-    if (type === "citation") ch.citation = { text: v("text"), ...(I.translation ? { translation: v("translation") } : {}), comment: v("comment"), creators: v("creators"), year: v("year"), title: v("title"), page: v("page"),
+    if (type === "citation") ch.citation = { text: v("text"), ...(state.trShown ? { translation: v("translation") } : {}), ...(state.trLang ? { translationLang: state.trLang } : {}), comment: v("comment"), creators: v("creators"), year: v("year"), title: v("title"), page: v("page"),
       ...(state.pick ? { pick: state.pick } : {}), ...(state.dropLink ? { dropLink: true } : {}), ...(state.dropImage ? { dropImage: true } : {}) };
     if (type === "diapo") ch.diapo = { path: v("path"), diapo: Number(v("diapo")) };
     if (type === "question") ch.question = { text: v("text"), intention: v("intention") };
@@ -421,14 +473,30 @@ export function openScreenEditor(opts) {
     state = {};
     const sc = s();
     durationInput = el("input", { type: "number", min: 5, step: 5, value: sc.duration });
-    const typeSelect = el("select", { onchange: e => { type = e.target.value; body.replaceChildren(...sections[type]()); } }, TYPES.map(t => el("option", { value: t, textContent: LABELS[t], selected: t === type })));
+    const typeSelect = el("select", { onchange: e => { type = e.target.value; state = {}; body.replaceChildren(...sections[type]()); trBar.hidden = type === "diapo"; } }, TYPES.map(t => el("option", { value: t, textContent: LABELS[t], selected: t === type })));
     const body = el("div", { className: "ed-grid" }, ...sections[type]());
     const info = el("span", { className: "ed-help" });
     const insertType = el("select", {}, TYPES.map(t => el("option", { value: t, textContent: LABELS[t] })));
+    // traduction des textes de l'écran (proposition non enregistrée ; les diapos restent dans leur langue)
+    const trLang = el("select", { title: "Langue de la traduction" }, Object.entries(LANGS).map(([k, l]) => el("option", { value: k, textContent: l, selected: k === (P.language || "fr") })));
+    const trInfo = el("span", { className: "ed-help" });
+    const trBtn = el("button", { type: "button", className: "ed-btn", textContent: "Traduire l'écran (Albert)", onclick: async () => {
+      const texts = translatable();
+      if (!Object.keys(texts).length) { trInfo.textContent = "Aucun texte à traduire sur cet écran."; return; }
+      trBtn.disabled = true; trInfo.textContent = "Traduction en cours…";
+      try {
+        const r = costed(await api("/api/chaoticum/partition/translate", { method: "POST", body: { run: runId, index, lang: trLang.value, texts } }));
+        applyTranslation(r.lang, r.texts);
+        trInfo.textContent = `Traduction en ${LANGS[r.lang]} (non enregistrée${type === "citation" ? ", l'original est gardé" : ""})${r.missing?.length ? ` — ${r.missing.length} texte(s) non traduit(s)` : ""}${type === "diagramme" && !state.trGraph ? " — diagramme hors format visuel : titre seul traduit" : ""} · ${costLabel(r)}`;
+      } catch (e) { trInfo.textContent = e.message; } finally { trBtn.disabled = false; }
+    } });
+    const trBar = el("div", { className: "ed-row ed-translate" }, el("label", { textContent: "Traduire en" }), trLang, trBtn, trInfo);
+    trBar.hidden = type === "diapo";
     const n = P.screens.length;
     container.replaceChildren(
       el("div", { className: "ed-head" }, el("strong", { textContent: `Écran ${index + 1} / ${n}` }),
         el("div", { className: "ed-row" }, el("label", { textContent: "Type" }), typeSelect, el("label", { textContent: "Durée (s)" }), durationInput)),
+      trBar,
       body,
       el("div", { className: "ed-row ed-actions" },
         el("button", { type: "button", className: "ed-btn primary", textContent: "Enregistrer l'écran", onclick: async () => { info.textContent = "Enregistrement…"; try { await save(changesOf()); info.textContent = "Enregistré."; type = s().type; render(); } catch (e) { info.textContent = "Erreur : " + e.message; } } }),

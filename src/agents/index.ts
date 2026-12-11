@@ -16,3 +16,4 @@ export { mailComposerAgent } from "./mailComposerAgent";
 export { researcherProfileAgent } from "./researcherProfileAgent";
 export { frameAgent } from "./frameAgent";
 export { translatorAgent } from "./translatorAgent";
+export { screenTranslatorAgent } from "./screenTranslatorAgent";

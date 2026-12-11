@@ -20,8 +20,8 @@ import { retime, spreadDuration, type EditCost } from "../lib/chaoticum/partitio
 import { applyFrame, composeFrame, frameDefaults, insertFrames, isFrame } from "../lib/chaoticum/frame";
 import { renderPdf, sessionHtml } from "../lib/chaoticum/pdfExport";
 import { captureUsage, type UsageSummary } from "../lib/metrics/usage";
-import { translateCitation } from "../lib/chaoticum/translate";
-import { languageCode } from "../lib/chaoticum/language";
+import { translateCitation, translateScreenTexts } from "../lib/chaoticum/translate";
+import { languageCode, LANGUAGES } from "../lib/chaoticum/language";
 import { estimateImpact } from "../lib/metrics/impact";
 import { workflowConfig } from "../config";
 import { createAuth } from "./auth";
@@ -214,7 +214,9 @@ export function chaoticumRoutes(ctx: Ctx): Record<string, Handler> {
       const { lang, translation, ...kept } = base as any;
       const tr = typeof c.translation === "string" ? str(c.translation, 5000).trim() : undefined;
       const lng = languageCode(p.language);
-      const keepLang = sameText ? { ...(lang ? { lang } : {}), ...(tr === undefined ? (translation ? { translation } : {}) : tr ? { translation: { lang: lng, text: tr } } : { translation: null }) } : {};
+      const keepLang = sameText ? { ...(lang ? { lang } : {}), ...(tr === undefined ? (translation ? { translation } : {}) : tr ? { translation: { lang: LANGUAGES[c.translationLang] ? c.translationLang : (translation?.lang ?? lng), text: tr } } : { translation: null }) }
+        // texte changé mais traduit dans l'éditeur (bouton Traduire) : la traduction demandée est gardée
+        : LANGUAGES[c.translationLang] && tr ? { translation: { lang: c.translationLang, text: tr } } : {};
       s.citation = { ...kept, ...keepLang, text: str(c.text), comment: str(c.comment, 1000), page: str(c.page, 40),
         // lien et image retirés à la demande (éditeur)
         ...(c.dropImage ? { image: null } : {}),
@@ -752,6 +754,25 @@ export function chaoticumRoutes(ctx: Ctx): Record<string, Handler> {
       catch (e) { ctx.sendJson(res, 502, { error: (e as Error).message }); }
     },
 
+    // traduction à la demande des textes de l'écran affiché dans l'éditeur (texts : { clé: texte }) : proposition non
+    // enregistrée, coût enregistré pour l'écran
+    "POST /api/chaoticum/partition/translate": async (req, res) => {
+      const { run: runId, index, lang, texts } = await ctx.readBody(req);
+      const entries = texts && typeof texts === "object" ? Object.entries(texts).filter(([k, v]) => /^[\w.]{1,40}$/.test(k) && typeof v === "string") as [string, string][] : [];
+      if (!validId(runId) || !LANGUAGES[lang] || !entries.length || entries.length > 60) return ctx.sendJson(res, 400, { error: "Demande invalide" });
+      if (entries.reduce((n, [, v]) => n + v.length, 0) > 20000) return ctx.sendJson(res, 413, { error: "Textes trop longs pour une traduction (20 000 caractères au plus)" });
+      try {
+        const p = await readPartition(runId);
+        const s = p.screens?.[Number(index)];
+        if (!s) throw new Error("Écran introuvable");
+        const { result, usage } = await captureUsage(() => translateScreenTexts(Object.fromEntries(entries), lang, s.type, ctx.config().models.analytics));
+        const c = await recordEditCost(runId, index, `Traduction (${lang})`, usage);
+        ctx.sendJson(res, 200, { ...result, tokens: usage.totalTokens, impact: c.cost, ...c });
+      }
+      // les erreurs de l'API du modèle arrivent parfois sans message (clé refusée, modèle indisponible)
+      catch (e) { ctx.sendJson(res, 502, { error: `Traduction impossible : ${(e as Error).message || "le modèle Albert n'a pas répondu (clé d'API, modèle indisponible ?)"}` }); }
+    },
+
     // écrans de cadre absents d'une partition (générée avant leur introduction) : insérés à leur place, durée totale
     // conservée (les autres écrans sont réduits en proportion), textes rédigés par le Rédacteur du cadre
     "POST /api/chaoticum/partition/frame": async (req, res) => {
@@ -898,10 +919,11 @@ export function chaoticumRoutes(ctx: Ctx): Record<string, Handler> {
       try {
         const p = await readPartition(runId);
         const changed = applyScreenChanges(p, Number(index), changes ?? {});
-        // citation nouvelle ou modifiée : langue détectée et traduction dans la langue de la partition
+        // citation nouvelle ou modifiée : langue détectée et traduction dans la langue de la partition, sauf traduction
+        // demandée dans l'éditeur (bouton Traduire) et gardée telle quelle
         const sc = p.screens[Number(index)];
         let usage: UsageSummary | null = null;
-        if (sc?.citation && !sc.citation.lang && sc.citation.text) {
+        if (sc?.citation && !sc.citation.lang && sc.citation.text && !(changes?.citation?.translationLang && sc.citation.translation)) {
           const r = await captureUsage(() => translateCitation(sc.citation, p.language, ctx.config().models.analytics, "Éditeur : traduction (translatorAgent)"));
           sc.citation = r.result; usage = r.usage;
         }

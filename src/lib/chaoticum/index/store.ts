@@ -55,7 +55,7 @@ export interface ZoteroStore { collectionId: number | null; library: string; ite
 export const indexDir = (c = chaoticumConfig) => path.resolve(process.cwd(), c.outputDir, "index");
 const file = (name: string, c = chaoticumConfig) => path.join(indexDir(c), `${name}.json`);
 
-export type StoreName = "diapos" | "bibliotheque" | "diigo" | "diigo-images";
+export type StoreName = "diapos" | "bibliotheque" | "diigo" | "diigo-images" | "traductions-diapos";
 
 // analyses des images des pages Diigo (par empreinte SHA-256 du fichier) : une image n'est analysée qu'une fois
 export interface ImageDescription { mediaId: number; titre: string; motsCles: string[]; description: string; texte: string; analyzedAt: string; editedAt?: string }

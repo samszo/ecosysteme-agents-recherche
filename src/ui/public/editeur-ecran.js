@@ -102,6 +102,9 @@ async function renderMermaid(code) {
 // Éditeur
 // ==========================================
 let slidesCache = null;
+// aperçu d'une diapo dans l'éditeur : messages du pont chaoticum_bridge.js reçus par l'éditeur ouvert
+let previewHook = null;
+window.addEventListener("message", e => previewHook?.(e));
 
 /**
  * Ouvre l'éditeur de l'écran `index` dans `container`.
@@ -244,7 +247,48 @@ export function openScreenEditor(opts) {
       const I = state.I = { path: el("select"), diapo: el("input", { type: "number", min: 0, step: 1, value: d.diapo ?? 0 }) };
       const max = el("span", { className: "ed-help", textContent: d.max != null ? `sur ${d.max}` : "" });
       const frame = el("iframe", { className: "ed-frame" });
-      const preview = () => { frame.src = `${String(P.siteUrl).replace(/\/?$/, "/")}${I.path.value}?diapo=${I.diapo.value}`; };
+      // traduction des textes de la diapo : lignes proposées (original → traduction modifiable), appliquées à l'aperçu
+      const trPanel = el("div", { className: "ed-field wide" });
+      state.trRows = null; state.trSaved = d.translation ?? null;
+      const previewTexts = () => state.trRows
+        ? Object.fromEntries(state.trRows.filter(r => r.input.value.trim() && r.input.value.trim() !== r.original).map(r => [r.id, r.input.value.trim()]))
+        : state.trSaved?.texts ?? {};
+      const sendPreview = () => frame.contentWindow?.postMessage({ chaoticum: "svg-slides-command", command: "translate", texts: previewTexts() }, "*");
+      previewHook = e => { if (e.source === frame.contentWindow && e.data?.chaoticum === "svg-slides" && e.data.type === "ready") sendPreview(); };
+      const sameView = () => I.path.value === d.path && Number(I.diapo.value) === Number(d.diapo);
+      const showSaved = () => trPanel.replaceChildren(el("label", { textContent: "Traduction de la diapo" }),
+        el("span", { className: "ed-help", textContent: state.trSaved?.texts ? `Traduite en ${LANGS[state.trSaved.lang] ?? state.trSaved.lang} (${Object.keys(state.trSaved.texts).length} texte(s)) : le lecteur affiche cette version. « Traduire en » en haut pour la revoir.` : "Pas de traduction : choisir la langue en haut puis « Traduire l'écran »." }));
+      showSaved();
+      state.translateDiapo = async (lang, info, btn) => {
+        btn.disabled = true; info.textContent = "Relevé des textes de la diapo et traduction (quelques secondes)…";
+        try {
+          const r = costed(await api("/api/chaoticum/diapo/translate", { method: "POST", body: { run: runId, index, path: I.path.value, diapo: Number(I.diapo.value), lang } }));
+          let timer = null;
+          state.trRows = r.rows.map(x => ({ ...x, input: el("input", { value: x.text, oninput: () => { clearTimeout(timer); timer = setTimeout(sendPreview, 300); } }) }));
+          const status = el("span", { className: "ed-help" });
+          const saveTr = async keep => {
+            if (!sameView()) { status.textContent = "La diapo choisie a changé : enregistrer d'abord l'écran."; return; }
+            try {
+              const rows = keep ? state.trRows.map(x => ({ id: x.id, original: x.original, text: x.input.value })) : [];
+              const res = await api("/api/chaoticum/diapo/translation", { method: "POST", body: { run: runId, index, lang: r.lang, rows } });
+              P = res.partition; state.trSaved = P.screens[index].diapo.translation ?? null;
+              opts.onSaved?.(P, index);
+              if (!keep) state.trRows = null;
+              status.textContent = res.texts ? `Traduction enregistrée (${res.texts} texte(s))${res.omeka === "ok" ? " et dans Omeka S" : res.omeka ? ` — Omeka S : ${res.omeka}` : ""}.` : "Version originale rétablie pour cet écran.";
+              if (!keep) { showSaved(); sendPreview(); }
+            } catch (e) { status.textContent = "Erreur : " + e.message; }
+          };
+          trPanel.replaceChildren(el("label", { textContent: `Traduction de la diapo en ${LANGS[r.lang]} : ${r.rows.length} texte(s), ${r.translated} proposé(s) par Albert, les autres repris du choix déjà enregistré` }),
+            el("div", { className: "ed-trrows" }, state.trRows.map(x => el("div", { className: "ed-trrow" }, el("small", { textContent: x.original, title: x.id }), x.input, x.saved ? el("span", { className: "ed-help", textContent: "enregistré" }) : null))),
+            el("div", { className: "ed-row" },
+              el("button", { type: "button", className: "ed-btn primary", textContent: "Enregistrer la traduction", onclick: () => saveTr(true) }),
+              el("button", { type: "button", className: "ed-btn", textContent: "Version originale", title: "Retirer la traduction de cet écran", onclick: () => saveTr(false) }), status),
+            el("span", { className: "ed-help", textContent: "Un texte laissé identique à l'original n'est pas remplacé. L'aperçu ci-dessus montre la diapo traduite." }));
+          sendPreview();
+          info.textContent = `Proposition (non enregistrée) · ${costLabel(r)}`;
+        } catch (e) { info.textContent = e.message; } finally { btn.disabled = false; }
+      };
+      const preview = () => { frame.src = `${String(P.siteUrl).replace(/\/?$/, "/")}${I.path.value}?diapo=${I.diapo.value}`; if (state.trRows && !sameView()) { state.trRows = null; showSaved(); } };
       (slidesCache ??= api("/api/chaoticum/slides").catch(() => [])).then(list => {
         const paths = list.map(x => x.path);
         if (d.path && !paths.includes(d.path)) paths.unshift(d.path);
@@ -301,6 +345,7 @@ export function openScreenEditor(opts) {
       return [field("Présentation", I.path), el("div", { className: "ed-field" }, el("label", { textContent: "Diapo" }), el("div", { className: "ed-row" },
           el("button", { type: "button", className: "ed-btn", textContent: "◀", onclick: () => step(-1) }), I.diapo, el("button", { type: "button", className: "ed-btn", textContent: "▶", onclick: () => step(1) }), max)),
         el("div", { className: "ed-field wide" }, frame, el("span", { className: "ed-help", textContent: "Une diapo de l'index reprend sa description et sa copie d'écran ; sinon elles sont effacées." })),
+        trPanel,
         el("div", { className: "ed-field wide" }, el("label", { textContent: "Chercher une diapo dans l'index" }), el("div", { className: "ed-row" }, q, el("button", { type: "button", className: "ed-btn", textContent: "Chercher", onclick: search })), results)];
     },
     question() {
@@ -473,14 +518,15 @@ export function openScreenEditor(opts) {
     state = {};
     const sc = s();
     durationInput = el("input", { type: "number", min: 5, step: 5, value: sc.duration });
-    const typeSelect = el("select", { onchange: e => { type = e.target.value; state = {}; body.replaceChildren(...sections[type]()); trBar.hidden = type === "diapo"; } }, TYPES.map(t => el("option", { value: t, textContent: LABELS[t], selected: t === type })));
+    const typeSelect = el("select", { onchange: e => { type = e.target.value; state = {}; body.replaceChildren(...sections[type]()); } }, TYPES.map(t => el("option", { value: t, textContent: LABELS[t], selected: t === type })));
     const body = el("div", { className: "ed-grid" }, ...sections[type]());
     const info = el("span", { className: "ed-help" });
     const insertType = el("select", {}, TYPES.map(t => el("option", { value: t, textContent: LABELS[t] })));
-    // traduction des textes de l'écran (proposition non enregistrée ; les diapos restent dans leur langue)
+    // traduction des textes de l'écran (proposition non enregistrée) ; diapo : textes du SVG, choix enregistré à part
     const trLang = el("select", { title: "Langue de la traduction" }, Object.entries(LANGS).map(([k, l]) => el("option", { value: k, textContent: l, selected: k === (P.language || "fr") })));
     const trInfo = el("span", { className: "ed-help" });
     const trBtn = el("button", { type: "button", className: "ed-btn", textContent: "Traduire l'écran (Albert)", onclick: async () => {
+      if (type === "diapo") return state.translateDiapo?.(trLang.value, trInfo, trBtn);
       const texts = translatable();
       if (!Object.keys(texts).length) { trInfo.textContent = "Aucun texte à traduire sur cet écran."; return; }
       trBtn.disabled = true; trInfo.textContent = "Traduction en cours…";
@@ -491,7 +537,7 @@ export function openScreenEditor(opts) {
       } catch (e) { trInfo.textContent = e.message; } finally { trBtn.disabled = false; }
     } });
     const trBar = el("div", { className: "ed-row ed-translate" }, el("label", { textContent: "Traduire en" }), trLang, trBtn, trInfo);
-    trBar.hidden = type === "diapo";
+
     const n = P.screens.length;
     container.replaceChildren(
       el("div", { className: "ed-head" }, el("strong", { textContent: `Écran ${index + 1} / ${n}` }),
@@ -563,4 +609,7 @@ export const editorCss = `
 .ed-thumb img { width:100%; display:block; border-radius:4px; margin-bottom:3px; }
 .ed-grid input, .ed-grid select, .ed-grid textarea, .ed-head input, .ed-head select { font:inherit; color:var(--ink); background:var(--bg); border:1px solid var(--line); border-radius:6px; padding:6px 8px; min-width:0; }
 .ed-grid textarea { width:100%; resize:vertical; }
+.ed-trrows { display:grid; gap:6px; max-height:420px; overflow:auto; padding:4px 0; }
+.ed-trrow { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.4fr) auto; gap:8px; align-items:center; }
+.ed-trrow small { color:var(--muted, #888); overflow-wrap:anywhere; }
 `;

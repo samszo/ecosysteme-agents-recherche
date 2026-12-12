@@ -21,6 +21,7 @@ import { applyFrame, composeFrame, frameDefaults, insertFrames, isFrame } from "
 import { renderPdf, sessionHtml } from "../lib/chaoticum/pdfExport";
 import { captureUsage, type UsageSummary } from "../lib/metrics/usage";
 import { translateCitation, translateScreenTexts } from "../lib/chaoticum/translate";
+import { proposeSlideTranslation, saveSlideTranslation, SVG_ID } from "../lib/chaoticum/slideTranslation";
 import { languageCode, LANGUAGES } from "../lib/chaoticum/language";
 import { estimateImpact } from "../lib/metrics/impact";
 import { workflowConfig } from "../config";
@@ -231,6 +232,8 @@ export function chaoticumRoutes(ctx: Ctx): Record<string, Handler> {
         max: Math.max(n, Number(ch.diapo.max ?? s.diapo?.max ?? n) || n), url: `${String(p.siteUrl).replace(/\/?$/, "/")}${slidePath}?diapo=${n}`,
         // la copie d'écran et sa description ne correspondent plus à la nouvelle diapo : reprises de l'index si elle y est
         ...(moved ? fromIndex(p, slidePath, n) : {}) };
+      // traduction des textes de la diapo (bouton Traduire) : propre à l'ancienne vue
+      if (moved) delete s.diapo.translation;
       changed.push("diapo");
     }
     if (s.type === "question" && ch.question) { s.question = { text: str(ch.question.text, 600), intention: str(ch.question.intention, 1000) }; changed.push("question"); }
@@ -771,6 +774,41 @@ export function chaoticumRoutes(ctx: Ctx): Record<string, Handler> {
       }
       // les erreurs de l'API du modèle arrivent parfois sans message (clé refusée, modèle indisponible)
       catch (e) { ctx.sendJson(res, 502, { error: `Traduction impossible : ${(e as Error).message || "le modèle Albert n'a pas répondu (clé d'API, modèle indisponible ?)"}` }); }
+    },
+
+    // traduction d'une diapo : textes de la vue relevés (Playwright), proposition du modèle ou choix déjà enregistré
+    // (path et diapo : sélection de l'éditeur, enregistrée ou non) ; rien n'est enregistré
+    "POST /api/chaoticum/diapo/translate": async (req, res) => {
+      const { run: runId, index, path: slidePath, diapo, lang } = await ctx.readBody(req);
+      const n = Number(diapo);
+      if (!/^[\w.-]+\/slide\.html$/.test(String(slidePath)) || !Number.isInteger(n) || n < 0 || !LANGUAGES[lang]) return ctx.sendJson(res, 400, { error: "Demande invalide" });
+      try {
+        const { result, usage } = await captureUsage(() => proposeSlideTranslation(ctx.config(), slidePath, n, lang));
+        const c = result.translated && validId(runId) ? await recordEditCost(runId, index, `Traduction de diapo (${lang})`, usage) : null;
+        ctx.sendJson(res, 200, { ...result, tokens: usage.totalTokens, ...(c ? { impact: c.cost, ...c } : {}) });
+      }
+      catch (e) { ctx.sendJson(res, 502, { error: `Traduction impossible : ${(e as Error).message || "le modèle Albert n'a pas répondu (clé d'API, modèle indisponible ?)"}` }); }
+    },
+
+    // choix de traduction d'une diapo : index « traductions-diapos » (réutilisé) et écran de la partition (lecteur,
+    // rejeu, Omeka S) ; rows vide ou sans changement : traduction retirée de l'écran
+    "POST /api/chaoticum/diapo/translation": async (req, res) => {
+      const { run: runId, index, lang, rows } = await ctx.readBody(req);
+      if (!validId(runId) || !LANGUAGES[lang] || !Array.isArray(rows) || rows.length > 500) return ctx.sendJson(res, 400, { error: "Demande invalide" });
+      try {
+        const p = await readPartition(runId);
+        const s = p.screens?.[Number(index)];
+        if (s?.type !== "diapo" || !s.diapo?.path) throw new Error("Enregistrer d'abord l'écran comme diapo");
+        const clean = rows.filter((r: any) => r && SVG_ID.test(String(r.id))).map((r: any) => ({ id: String(r.id), original: str(r.original, 2000), text: str(r.text, 2000) }));
+        const texts = saveSlideTranslation(ctx.config(), s.diapo.path, Number(s.diapo.diapo) || 0, lang, clean);
+        const n = Object.keys(texts).length;
+        if (n) s.diapo.translation = { lang, texts: Object.fromEntries(Object.entries(texts).map(([id, t]) => [id, t.text])) };
+        else delete s.diapo.translation;
+        p.modifiedAt = new Date().toISOString();
+        (p.edits ??= []).push({ at: p.modifiedAt, index: Number(index), changed: ["traduction de la diapo"] });
+        const omeka = await savePartition(p);
+        ctx.sendJson(res, 200, { partition: p, texts: n, omeka });
+      } catch (e) { ctx.sendJson(res, 400, { error: (e as Error).message }); }
     },
 
     // écrans de cadre absents d'une partition (générée avant leur introduction) : insérés à leur place, durée totale

@@ -133,6 +133,8 @@ export const defaultChaoticumConfig = {
     // copie d'écran (Playwright) : taille de la fenêtre et attente de la fin de la transition
     viewport: { width: 1280, height: 720 },
     settleMs: 3000,
+    // traduction d'une diapo (éditeur d'écran) : nombre maximal de textes (<text>/<tspan>) relevés dans la vue
+    translationMaxTexts: 150,
   },
 
   // contributions du public : formulaire Grist (QR code) et table des réponses (CSV)

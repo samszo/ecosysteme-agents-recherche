@@ -828,6 +828,8 @@ window.addEventListener("message", e => {
   if (!m || m.chaoticum !== "svg-slides") return;
   const frame = $("#stage iframe.slide");
   if (!frame || e.source !== frame.contentWindow) return;
+  // diapo traduite (éditeur d'écran) : textes remplacés dès que la diapo est prête, en séance comme au rejeu
+  if (m.type === "ready" && P?.screens?.[current]?.diapo?.translation?.texts) slideCommand({ command: "translate", texts: P.screens[current].diapo.translation.texts });
   if (REPLAY) { if (m.type === "ready") replaySlideReady(); return; }
   if (!started || saved || FOLLOW || !recCfg.slideNavigation || m.type === "ready") return;
   const action = slideAction(m);

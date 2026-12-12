@@ -486,7 +486,7 @@ Les annotations sont enregistrées **avec la séance** (fichier JSON local et da
 
 ### Partager le rejeu (QR code de fin de séance)
 
-À la fin de la séance (**Terminer et enregistrer**), le lecteur affiche le **QR code d'un lien public** qui ouvre directement le rejeu de cette séance : le public peut le flasher pour revoir la conférence. Ce lien est en **lecture seule** : on peut parcourir et rejouer la séance, mais plus participer (pas de QR code du formulaire) ni modifier ou supprimer les contributions, et il ne donne accès à rien d'autre de l'application. Pour une séance déjà enregistrée, le bouton **Lien public** de la liste des séances affiche le même QR code.
+À la fin de la séance (**Terminer et enregistrer**), le lecteur affiche le **QR code d'un lien public** qui ouvre directement le rejeu de cette séance : le public peut le flasher pour revoir la conférence. Ce lien est en **lecture seule** : on peut parcourir et rejouer la séance, mais plus participer (pas de QR code du formulaire) ni modifier ou supprimer les contributions, et il ne donne accès à rien d'autre de l'application. Pour une séance déjà enregistrée, le bouton **Lien public** de la liste des séances affiche le même QR code, de même que le bouton **🔗 Lien public** du lecteur en mode rejeu. Ne partagez pas l'adresse `/jouer?run=…&replay=…` : c'est celle du présentateur, protégée par le mot de passe du serveur.
 
 Le lien contient un jeton aléatoire propre à la séance. Pour qu'il soit accessible sans mot de passe, le chemin `/public/` doit être exempté de l'authentification du serveur (voir la documentation d'installation, section 8.9), et l'adresse publique de l'application renseignée (`CHAOTICUM_URL`).
 

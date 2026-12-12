@@ -204,6 +204,7 @@
   <button id="b-anns" title="Annotations de cet écran : qui, quoi, à quelle heure (N)">🗂 <span id="anns-count"></span></button>
   <button id="b-follow" title="Suivre la présentation sur un autre appareil">👥 <span id="followers"></span></button>
   <span id="who-am-i" class="who-am-i hidden"></span>
+  <button id="b-share" class="hidden" title="Lien public du rejeu en lecture seule, avec son QR code">🔗 Lien public</button>
   <button id="b-full" title="Plein écran (F)">⛶</button>
   <button id="b-end" class="primary">Terminer et enregistrer</button>
 </header>
@@ -759,6 +760,15 @@ function shareBlock(r) {
     el("a", { href: url, target: "_blank", rel: "noopener", textContent: url, style: "color:var(--accent);font-size:12px;word-break:break-all" }),
     el("p", { className: "muted", style: "font-size:12px", textContent: "Lien public en lecture seule : on ne peut plus participer ni modifier les contributions." }),
     el("button", { textContent: "Copier le lien", onclick: () => navigator.clipboard.writeText(url).then(() => toast("Lien copié")) }));
+}
+// rejeu (présentateur) : lien public de la séance, créé au besoin, avec son QR code
+async function showShareLink() {
+  if (playing) togglePlay();
+  try {
+    const r = await api("/api/chaoticum/participation/share", { method: "POST", body: { run: runId, id: replayId } });
+    overlay(el("h2", { textContent: "Lien public du rejeu" }), shareBlock(r),
+      el("button", { className: "primary", textContent: "Fermer", onclick: () => $("#overlay").classList.add("hidden") }));
+  } catch (e) { toast(`Lien public indisponible : ${e.message}`); }
 }
 function overlay(...children) { $("#overlay-box").replaceChildren(...children); $("#overlay").classList.remove("hidden"); }
 
@@ -1653,6 +1663,8 @@ async function load() {
     if (!R.annotations?.length) { $("#b-ink").classList.add("hidden"); $("#b-anns").classList.add("hidden"); }
     $("#b-ink").classList.toggle("on", inkShown());
     $("#replay-ctl").classList.remove("hidden");
+    // présentateur : lien public (lecture seule) de cette séance, à partager
+    if (!PUBLIC) { $("#b-share").classList.remove("hidden"); $("#b-share").onclick = showShareLink; }
     $("#b-end").classList.add("hidden");
     $("#b-back").classList.add("hidden");
     $("#b-edit").classList.add("hidden");
